@@ -30,6 +30,46 @@ function bugStatusBadge(bug: KnownBugRecord): { tone: BadgeTone; label: string }
   }
 }
 
+function resolveUpstreamRef(ref: string): { href: string; label: string } | null {
+  const trimmed = ref.trim();
+  if (!trimmed) return null;
+
+  if (/^https:\/\//i.test(trimmed)) {
+    const ghPrOrIssue = trimmed.match(
+      /^https:\/\/github\.com\/[^/]+\/([^/]+)\/(pull|issues)\/(\d+)(?:[/?#].*)?$/i,
+    );
+    if (ghPrOrIssue) {
+      const [, repo, , num] = ghPrOrIssue;
+      return { href: trimmed, label: `${repo}#${num}` };
+    }
+    const ghRepo = trimmed.match(/^https:\/\/github\.com\/([^/]+\/[^/?#]+)\/?$/i);
+    if (ghRepo) {
+      return { href: trimmed, label: ghRepo[1]! };
+    }
+    return { href: trimmed, label: trimmed.replace(/^https:\/\//i, '') };
+  }
+
+  const issueMatch = trimmed.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#(\d+)$/);
+  if (issueMatch) {
+    const [, owner, repo, num] = issueMatch;
+    return {
+      href: `https://github.com/${owner}/${repo}/issues/${num}`,
+      label: `${repo}#${num}`,
+    };
+  }
+
+  const repoMatch = trimmed.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)(?:\s+(.+))?$/);
+  if (repoMatch) {
+    const [, owner, repo, suffix] = repoMatch;
+    return {
+      href: `https://github.com/${owner}/${repo}`,
+      label: suffix ? `${repo} (${suffix})` : `${owner}/${repo}`,
+    };
+  }
+
+  return null;
+}
+
 export function ReadinessLedgerTab({ bundle }: ReadinessLedgerTabProps) {
   const [filter, setFilter] = useState<'all' | 'open' | 'resolved'>('all');
   const { incidents, known_bugs } = bundle.incidents;
@@ -124,9 +164,27 @@ export function ReadinessLedgerTab({ bundle }: ReadinessLedgerTabProps) {
                       </code>
                     </td>
                     <td data-label="Upstream Reference">
-                      <span className="mono" style={{ fontSize: '12px', color: 'var(--accent-ink)' }}>
-                        {bug.upstream_ref}
-                      </span>
+                      {(() => {
+                        const resolved = resolveUpstreamRef(bug.upstream_ref);
+                        if (!resolved) {
+                          return (
+                            <span className="mono" style={{ fontSize: '12px', color: 'var(--accent-ink)' }}>
+                              {bug.upstream_ref}
+                            </span>
+                          );
+                        }
+                        return (
+                          <a
+                            href={resolved.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="evidence-link"
+                          >
+                            <span>{resolved.label}</span>
+                            <ExternalLink size={12} style={{ flexShrink: 0 }} aria-hidden="true" />
+                          </a>
+                        );
+                      })()}
                     </td>
                   </tr>
                 );

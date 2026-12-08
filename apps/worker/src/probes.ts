@@ -11,6 +11,12 @@ import {
 
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
+/**
+ * Realistic minimum effective gas-price floor (1 Gwei) when estimating signer tx runway.
+ * Prevents sub-gwei testnet baseFee (e.g., 7 wei on Chiado) from inflating estimates to trillions.
+ */
+export const MIN_EFFECTIVE_GAS_PRICE_WEI = 1_000_000_000n;
+
 const PROBE_TIMEOUT_MS = 8000;
 const DUMMY_IDENTITY_PREFIX = '0x' + '00'.repeat(31) + '01';
 const CANONICAL_EVENT_COMPILE_BODY = JSON.stringify({
@@ -95,7 +101,8 @@ export async function probeSignerBalance(
 
     const balanceWei = BigInt(balHex);
     const gasPriceWei = BigInt(gasHex);
-    const effectiveGasPrice = gasPriceWei > 0n ? gasPriceWei : 1_000_000_000n; // 1 gwei fallback
+    const effectiveGasPrice =
+      gasPriceWei >= MIN_EFFECTIVE_GAS_PRICE_WEI ? gasPriceWei : MIN_EFFECTIVE_GAS_PRICE_WEI;
     const txCostWei = ESTIMATED_REGISTER_GAS * effectiveGasPrice;
     const estLeftBig = txCostWei > 0n ? balanceWei / txCostWei : 0n;
     const estimatedRegistrationsLeft =

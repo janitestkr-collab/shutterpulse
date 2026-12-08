@@ -78,7 +78,7 @@ function SignerCard({
         <div
           className="tabular"
           style={{ fontSize: '13px', color: 'var(--ink-secondary)' }}
-          title={`Estimated ${formatInt(snapshot.estimated_registrations_left)} registrations at current RPC gas price`}
+          title={`Estimated ${formatInt(snapshot.estimated_registrations_left)} registrations at current RPC gas price (1 Gwei min floor)`}
         >
           ~<strong>{formatRunwayCount(snapshot.estimated_registrations_left)}</strong> registrations left
         </div>

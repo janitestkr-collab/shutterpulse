@@ -4,18 +4,6 @@
  * Hard Accessibility Floor: >= 12px every text node, WCAG AA >= 4.5:1 contrast, zero horizontal overflow
  */
 
-@property --fade-start {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --fade-end {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
 :root {
   color-scheme: dark;
 
@@ -315,7 +303,42 @@ pre,
   cursor: not-allowed;
 }
 
-/* Single-row horizontally scrollable tab navigation (Modern Web Guidance compliant) */
+/* Single-row horizontally scrollable tab navigation with edge scroll-fade indicators */
+.nav-tabs-shell {
+  position: relative;
+}
+
+.nav-tabs-shell::before,
+.nav-tabs-shell::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 1px;
+  width: 44px;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.nav-tabs-shell::before {
+  left: 0;
+  background: linear-gradient(to right, var(--bg-canvas) 18%, transparent);
+}
+
+.nav-tabs-shell::after {
+  right: 0;
+  background: linear-gradient(to left, var(--bg-canvas) 22%, transparent);
+}
+
+.nav-tabs-shell[data-can-scroll-left="true"]::before {
+  opacity: 1;
+}
+
+.nav-tabs-shell[data-can-scroll-right="true"]::after {
+  opacity: 1;
+}
+
 .nav-tabs-wrap {
   display: flex;
   align-items: center;
@@ -330,30 +353,6 @@ pre,
 
 .nav-tabs-wrap::-webkit-scrollbar {
   display: none;
-}
-
-@supports (animation-timeline: scroll()) {
-  .nav-tabs-wrap {
-    mask:
-      linear-gradient(black, black) no-clip subtract,
-      linear-gradient(to right, black, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
-      linear-gradient(to right, transparent, black) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
-    animation: nav-fade-start linear both, nav-fade-end linear both;
-    animation-timeline: scroll(self inline);
-    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
-  }
-}
-
-@keyframes nav-fade-start {
-  to {
-    --fade-start: var(--fade-size);
-  }
-}
-
-@keyframes nav-fade-end {
-  from {
-    --fade-end: var(--fade-size);
-  }
 }
 
 .nav-tab {
@@ -1514,6 +1513,10 @@ pre,
   }
 
   .brand-scope {
+    display: none;
+  }
+
+  .header-status-wrap.hide-mobile-dup {
     display: none;
   }
 

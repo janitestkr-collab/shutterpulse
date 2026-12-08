@@ -7,7 +7,7 @@ account_id = "27a12e8884b54ddf85dfd925285207ce"
 directory = "../web/dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/favicon.ico", "/", "/index.html"]
 
 [[kv_namespaces]]
 binding = "SHUTTERPULSE_KV"

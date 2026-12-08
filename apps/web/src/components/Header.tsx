@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, BookCheck, Code2, Lock, Moon, Sun } from 'lucide-react';
 import type { AppTabId, ServiceStatus } from '../types';
 import { StatusBadge, serviceStatusMeta } from './StatusBadge';
@@ -32,7 +32,17 @@ export function Header({
   onToggleTheme,
 }: HeaderProps) {
   const statusInfo = serviceStatusMeta(effectiveStatus);
+  const navRef = useRef<HTMLElement | null>(null);
   const activeTabRef = useRef<HTMLAnchorElement | null>(null);
+  const [scrollEdges, setScrollEdges] = useState({ left: false, right: false });
+
+  const updateScrollEdges = useCallback(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 4;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setScrollEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
 
   useEffect(() => {
     activeTabRef.current?.scrollIntoView({
@@ -40,7 +50,25 @@ export function Header({
       inline: 'center',
       behavior: 'instant',
     });
-  }, [activeTab]);
+    updateScrollEdges();
+  }, [activeTab, updateScrollEdges]);
+
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    updateScrollEdges();
+    const onResize = () => updateScrollEdges();
+    window.addEventListener('resize', onResize);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updateScrollEdges);
+      observer.observe(el);
+    }
+    return () => {
+      window.removeEventListener('resize', onResize);
+      observer?.disconnect();
+    };
+  }, [updateScrollEdges]);
 
   return (
     <header className="site-header">
@@ -66,7 +94,9 @@ export function Header({
           </div>
 
           <div className="header-actions">
-            <StatusBadge tone={statusInfo.tone} label={statusInfo.label} withDot />
+            <div className={`header-status-wrap${activeTab === 'pulse' ? ' hide-mobile-dup' : ''}`}>
+              <StatusBadge tone={statusInfo.tone} label={statusInfo.label} withDot />
+            </div>
             <button
               type="button"
               className="icon-btn"
@@ -84,33 +114,47 @@ export function Header({
           </div>
         </div>
 
-        <nav className="nav-tabs-wrap" aria-label="Primary navigation">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <a
-                key={item.id}
-                ref={isActive ? activeTabRef : undefined}
-                href={`#${item.id}`}
-                className="nav-tab"
-                aria-current={isActive ? 'page' : undefined}
-                onClick={(e) => {
-                  e.preventDefault();
-                  onSelectTab(item.id);
-                }}
-              >
-                <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
-                <span>{item.label}</span>
-                {item.id === 'ledger' && openIncidentCount > 0 && (
-                  <span className="tab-count" aria-label={`${openIncidentCount} open incidents`}>
-                    {openIncidentCount}
-                  </span>
-                )}
-              </a>
-            );
-          })}
-        </nav>
+        <div
+          className="nav-tabs-shell"
+          data-can-scroll-left={scrollEdges.left ? 'true' : 'false'}
+          data-can-scroll-right={scrollEdges.right ? 'true' : 'false'}
+        >
+          <nav
+            ref={navRef}
+            className="nav-tabs-wrap"
+            aria-label="Primary navigation"
+            onScroll={updateScrollEdges}
+          >
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <a
+                  key={item.id}
+                  ref={isActive ? activeTabRef : undefined}
+                  href={`#${item.id}`}
+                  className="nav-tab"
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                      return;
+                    }
+                    e.preventDefault();
+                    onSelectTab(item.id);
+                  }}
+                >
+                  <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
+                  <span>{item.label}</span>
+                  {item.id === 'ledger' && openIncidentCount > 0 && (
+                    <span className="tab-count" aria-label={`${openIncidentCount} open incidents`}>
+                      {openIncidentCount}
+                    </span>
+                  )}
+                </a>
+              );
+            })}
+          </nav>
+        </div>
       </div>
     </header>
   );

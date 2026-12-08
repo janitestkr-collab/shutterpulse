@@ -37,6 +37,7 @@ function parseEditorJson(raw: string): { value: EventPreflightRequestBody | null
 
 export function EventStudioTab() {
   const [selectedPresetId, setSelectedPresetId] = useState<EventStudioPreset['id']>('readme-broken');
+  const [autoFixedPresetId, setAutoFixedPresetId] = useState<EventStudioPreset['id'] | null>(null);
   const [rawJson, setRawJson] = useState<string>(EVENT_STUDIO_PRESETS[0]!.rawJson);
   const [compiling, setCompiling] = useState(false);
   const [compileVia, setCompileVia] = useState<'worker' | 'direct-chiado' | null>(null);
@@ -53,6 +54,7 @@ export function EventStudioTab() {
 
   function handleSelectPreset(preset: EventStudioPreset) {
     setSelectedPresetId(preset.id);
+    setAutoFixedPresetId(null);
     setRawJson(preset.rawJson);
     setCompileResult(null);
     setB2DemoMode(false);
@@ -61,6 +63,7 @@ export function EventStudioTab() {
   function handleAutoFixAll() {
     if (!validation?.fixedPayload) return;
     setRawJson(JSON.stringify(validation.fixedPayload, null, 2));
+    setAutoFixedPresetId(selectedPresetId);
     setCompileResult(null);
     setB2DemoMode(false);
   }
@@ -196,12 +199,30 @@ const { trigger_definition } = JSON.parse(rawText) as { trigger_definition: stri
         <div className="preset-grid" role="group" aria-label="Event-trigger presets">
           {EVENT_STUDIO_PRESETS.map((preset) => {
             const active = selectedPresetId === preset.id;
+            const isAutoFixedReady =
+              active &&
+              preset.badgeTone !== 'success' &&
+              Boolean(validation?.valid) &&
+              autoFixedPresetId === preset.id;
+            const isManuallyFixedReady =
+              active &&
+              preset.badgeTone !== 'success' &&
+              Boolean(validation?.valid) &&
+              autoFixedPresetId !== preset.id &&
+              rawJson !== preset.rawJson;
             const tone =
-              preset.badgeTone === 'danger'
-                ? 'err'
-                : preset.badgeTone === 'success'
-                  ? 'ok'
-                  : 'warn';
+              isAutoFixedReady || isManuallyFixedReady
+                ? 'ok'
+                : preset.badgeTone === 'danger'
+                  ? 'err'
+                  : preset.badgeTone === 'success'
+                    ? 'ok'
+                    : 'warn';
+            const badgeLabel = isAutoFixedReady
+              ? 'Auto-Fixed · Ready'
+              : isManuallyFixedReady
+                ? 'Edited · Ready'
+                : preset.badge;
             return (
               <button
                 key={preset.id}
@@ -212,7 +233,7 @@ const { trigger_definition } = JSON.parse(rawText) as { trigger_definition: stri
               >
                 <div className="preset-head">
                   <span className="preset-title">{preset.label}</span>
-                  <StatusBadge tone={tone} label={preset.badge} />
+                  <StatusBadge tone={tone} label={badgeLabel} />
                 </div>
                 <span className="preset-desc">{preset.description}</span>
               </button>

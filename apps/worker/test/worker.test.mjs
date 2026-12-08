@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorkerHandler, constantTimeEqual } from '../dist/index.js';
+import { MIN_EFFECTIVE_GAS_PRICE_WEI, probeSignerBalance } from '../dist/probes.js';
 import {
   KV_KEYS,
   MAX_CANARY_HISTORY,
@@ -415,4 +416,86 @@ test('POST /api/event/preflight validates, auto-fixes, and safely parses malform
   assert.equal(d2.compile_result.status_code, 400);
   assert.equal(d2.compile_result.parsed_error.is_malformed_multi_json, true);
   assert.equal(d2.compile_result.parsed_error.chunk_count, 2);
+});
+
+test('probeSignerBalance enforces 1 Gwei minimum gas-price floor on sub-gwei testnet RPCs (SP-P1-3)', async () => {
+  assert.equal(MIN_EFFECTIVE_GAS_PRICE_WEI, 1_000_000_000n);
+
+  const subGweiFetch = async (_input, init = {}) => {
+    const rpcReq = JSON.parse(String(init.body));
+    if (rpcReq.method === 'eth_getBalance') {
+      // 3.7261 xDAI in wei
+      return new Response(
+        JSON.stringify({ jsonrpc: '2.0', id: 1, result: '0x' + (3_726_100_000_000_000_000n).toString(16) }),
+        { status: 200 },
+      );
+    }
+    if (rpcReq.method === 'eth_gasPrice') {
+      // 7 wei — real Chiado testnet sub-gwei baseFee!
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: '0x7' }), { status: 200 });
+    }
+    if (rpcReq.method === 'eth_blockNumber') {
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: '0x173e8ab' }), { status: 200 });
+    }
+    return new Response('unexpected', { status: 500 });
+  };
+
+  const snap = await probeSignerBalance('chiado', subGweiFetch);
+  assert.equal(snap.balance_xdai, 3.7261);
+  // 3_726_100_000_000_000_000n / (46860n * 1_000_000_000n) = 79515
+  assert.equal(snap.estimated_registrations_left, 79515);
+  assert.ok(snap.estimated_registrations_left < 1_000_000, 'Must never inflate to trillions');
+});
+
+test('Security headers and real SVG /favicon.ico apply across API, favicon, and ASSETS HTML (SP-P1-2)', async () => {
+  const kv = createMemoryKV();
+  const worker = createWorkerHandler();
+  const env = {
+    SHUTTERPULSE_KV: kv,
+    ASSETS: {
+      async fetch() {
+        return new Response('<!doctype html><html><body>OK</body></html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      },
+    },
+  };
+
+  // 1. HTML / receives all security headers + Content-Security-Policy
+  const htmlRes = await worker.fetch(new Request('https://pulse.test/'), env);
+  assert.equal(htmlRes.status, 200);
+  assert.equal(htmlRes.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(htmlRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  assert.equal(htmlRes.headers.get('x-frame-options'), 'DENY');
+  assert.equal(htmlRes.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
+  const csp = htmlRes.headers.get('content-security-policy') ?? '';
+  assert.ok(csp.includes("script-src 'self'"));
+  assert.ok(csp.includes('https://shutter-api.chiado.staging.shutter.network'));
+  assert.ok(csp.includes('https://rpc.gnosischain.com'));
+
+  // 2. /api/health (GET + HEAD) receives security headers (without HTML CSP)
+  const apiRes = await worker.fetch(new Request('https://pulse.test/api/health'), env);
+  assert.equal(apiRes.status, 200);
+  assert.equal(apiRes.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(apiRes.headers.get('x-frame-options'), 'DENY');
+  assert.equal(apiRes.headers.get('content-security-policy'), null);
+
+  const apiHead = await worker.fetch(new Request('https://pulse.test/api/health', { method: 'HEAD' }), env);
+  assert.equal(apiHead.status, 200);
+  assert.equal(apiHead.headers.get('x-content-type-options'), 'nosniff');
+
+  // 3. /favicon.ico (GET + HEAD) returns 200 image/svg+xml + security headers
+  const favGet = await worker.fetch(new Request('https://pulse.test/favicon.ico'), env);
+  assert.equal(favGet.status, 200);
+  assert.ok((favGet.headers.get('content-type') ?? '').startsWith('image/svg+xml'));
+  assert.equal(favGet.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(favGet.headers.get('x-frame-options'), 'DENY');
+  const favBody = await favGet.text();
+  assert.ok(favBody.includes('<svg'));
+
+  const favHead = await worker.fetch(new Request('https://pulse.test/favicon.ico', { method: 'HEAD' }), env);
+  assert.equal(favHead.status, 200);
+  assert.ok((favHead.headers.get('content-type') ?? '').startsWith('image/svg+xml'));
+  assert.equal(await favHead.text(), '');
 });

@@ -79,9 +79,14 @@ export function App() {
   }, []);
 
   function handleSelectTab(tab: AppTabId) {
+    if (tab === activeTab) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
     setActiveTab(tab);
-    if (window.location.hash !== `#${tab}`) {
-      window.history.replaceState(null, '', `#${tab}`);
+    const targetHash = `#${tab}`;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
     }
     window.scrollTo({ top: 0, behavior: 'instant' });
   }

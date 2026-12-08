@@ -38,9 +38,47 @@ const VALID_FAILED_STAGES = new Set<CanaryFailedStage>([
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, HEAD, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
+
+const BASE_SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Frame-Options': 'DENY',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+const HTML_CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data:",
+  "connect-src 'self' https://shutter-api.chiado.staging.shutter.network https://shutter-api.shutter.network https://rpc.chiadochain.net https://rpc.gnosischain.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+].join('; ');
+
+const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#090B10"/><path d="M16 3.5L26 7.5V15.5C26 21.8 21.6 26.6 16 28.5C10.4 26.6 6 21.8 6 15.5V7.5L16 3.5Z" fill="#111827" stroke="#3B82F6" stroke-width="2" stroke-linejoin="round"/><circle cx="16" cy="15.5" r="5" fill="none" stroke="#60A5FA" stroke-width="1.8"/><path d="M16 10.5L19.8 14.3M21 15.5L17.2 19.3M16 20.5L12.2 16.7M11 15.5L14.8 11.7" stroke="#10B981" stroke-width="1.5" stroke-linecap="round"/><circle cx="16" cy="15.5" r="1.5" fill="#F1F5F9"/></svg>`;
+
+function withSecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [key, value] of Object.entries(BASE_SECURITY_HEADERS)) {
+    headers.set(key, value);
+  }
+  const contentType = (headers.get('Content-Type') ?? '').toLowerCase();
+  if (contentType.includes('text/html')) {
+    headers.set('Content-Security-Policy', HTML_CONTENT_SECURITY_POLICY);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
 
 function jsonSuccess<T>(data: T, status = 200, extraHeaders: Record<string, string> = {}): Response {
   const payload: ApiSuccess<T> = {
@@ -176,17 +214,26 @@ export function createWorkerHandler(deps: WorkerRuntimeDeps = {}) {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const getNowMs = deps.nowMs ?? (() => Date.now());
 
-  return {
-    async fetch(request: Request, env: Env, _ctx?: ExecutionContext): Promise<Response> {
+  async function routeRequest(request: Request, env: Env): Promise<Response> {
       const url = new URL(request.url);
       const { pathname } = url;
+
+      if (pathname === '/favicon.ico' && (request.method === 'GET' || request.method === 'HEAD')) {
+        return new Response(request.method === 'HEAD' ? null : FAVICON_SVG, {
+          status: 200,
+          headers: {
+            'Content-Type': 'image/svg+xml; charset=utf-8',
+            'Cache-Control': 'public, max-age=86400',
+          },
+        });
+      }
 
       if (pathname.startsWith('/api/') && request.method === 'OPTIONS') {
         return new Response(null, { status: 204, headers: CORS_HEADERS });
       }
 
-      // 1. GET /api/health
-      if (pathname === '/api/health' && request.method === 'GET') {
+      // 1. GET / HEAD /api/health
+      if (pathname === '/api/health' && (request.method === 'GET' || request.method === 'HEAD')) {
         let kvConnected = false;
         try {
           if (env.SHUTTERPULSE_KV) {
@@ -195,6 +242,15 @@ export function createWorkerHandler(deps: WorkerRuntimeDeps = {}) {
           }
         } catch {
           kvConnected = false;
+        }
+        if (request.method === 'HEAD') {
+          return new Response(null, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              ...CORS_HEADERS,
+            },
+          });
         }
         return jsonSuccess({
           status: kvConnected ? 'ok' : 'degraded',
@@ -343,6 +399,12 @@ export function createWorkerHandler(deps: WorkerRuntimeDeps = {}) {
         return env.ASSETS.fetch(request);
       }
       return jsonError(404, 'NOT_FOUND', 'Static assets binding not mounted.');
+  }
+
+  return {
+    async fetch(request: Request, env: Env, _ctx?: ExecutionContext): Promise<Response> {
+      const response = await routeRequest(request, env);
+      return withSecurityHeaders(response);
     },
 
     async scheduled(_controller: ScheduledController, env: Env, ctx?: ExecutionContext): Promise<void> {
