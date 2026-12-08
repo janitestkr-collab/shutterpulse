@@ -1,0 +1,27 @@
+{
+  "name": "@shutterpulse/crypto",
+  "version": "1.0.0",
+  "description": "Pure-JS BLS12-381 Shutter threshold encryption/decryption engine (0 WASM, 0 Node polyfills)",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./vectors": {
+      "types": "./src/vectors.d.ts",
+      "default": "./src/vectors.js"
+    }
+  },
+  "sideEffects": false,
+  "scripts": {
+    "test": "node --test test/vectors.test.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@noble/curves": "2.5.0",
+    "@noble/hashes": "2.5.0"
+  }
+}

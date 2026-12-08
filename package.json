@@ -1,0 +1,28 @@
+{
+  "name": "shutter-pulse",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ShutterPulse — Shutter API Production Readiness, Live E2E Canary & Event-Trigger Conversion Suite",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build:packages": "npm run build --workspace=@shutterpulse/shared",
+    "test:crypto": "npm run test --workspace=@shutterpulse/crypto",
+    "test:shared": "npm run build --workspace=@shutterpulse/shared && npm run test --workspace=@shutterpulse/shared",
+    "test:worker": "npm run build --workspace=@shutterpulse/shared && npm run test --workspace=shutterpulse-worker",
+    "test:all": "npm run test:crypto && npm run test:shared && npm run test:worker",
+    "check:bundle": "npm run build --workspace=@shutterpulse/shared && npm run check:bundle --workspace=shutterpulse-worker",
+    "typecheck": "npm run build --workspace=@shutterpulse/shared && npm run typecheck --workspace=@shutterpulse/crypto && npm run typecheck --workspace=shutterpulse-worker",
+    "canary:run": "npm run build --workspace=@shutterpulse/shared && node scripts/canary-runner.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^5.7.3"
+  }
+}

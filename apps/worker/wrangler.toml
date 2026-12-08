@@ -1,0 +1,17 @@
+name = "shutterpulse"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+account_id = "27a12e8884b54ddf85dfd925285207ce"
+
+[assets]
+directory = "../web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[kv_namespaces]]
+binding = "SHUTTERPULSE_KV"
+id = "b24299d502a74defb64c6f2bd7f52928"
+
+[triggers]
+crons = ["*/15 * * * *"]

@@ -1,0 +1,362 @@
+import {
+  sanitizeErrorText,
+  type ApiError,
+  type ApiSuccess,
+  type CanaryFailedStage,
+  type CanaryRunRecord,
+  type HistoryResponseData,
+  type IncidentsResponseData,
+  type OverviewResponseData,
+} from '@shutterpulse/shared';
+import type { Env, ExecutionContext, ScheduledController } from './env.js';
+import {
+  buildKnownBugsLedger,
+  checkAndAcquireProbeCooldown,
+  computeSla24h,
+  deriveEffectiveStatus,
+  readCanaryHistory,
+  readCanaryLatest,
+  readIncidents,
+  readPulseHistory,
+  readPulseLatest,
+  saveCanaryRun,
+  savePulseSnapshot,
+} from './kv-store.js';
+import { runEventPreflight, type EventPreflightRequestBody } from './preflight.js';
+import { runPulseProbes, type FetchLike } from './probes.js';
+
+const DEFAULT_VERSION = '1.0.0';
+const VALID_FAILED_STAGES = new Set<CanaryFailedStage>([
+  null,
+  'get_data',
+  'encrypt',
+  'register_identity',
+  'poll_decryption_key',
+  'decrypt',
+  'verify_plaintext',
+]);
+
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+function jsonSuccess<T>(data: T, status = 200, extraHeaders: Record<string, string> = {}): Response {
+  const payload: ApiSuccess<T> = {
+    ok: true,
+    generated_at: new Date().toISOString(),
+    data,
+  };
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...CORS_HEADERS,
+      ...extraHeaders,
+    },
+  });
+}
+
+function jsonError(
+  status: number,
+  code: string,
+  message: string,
+  details?: unknown,
+  extraHeaders: Record<string, string> = {},
+): Response {
+  const payload: ApiError = {
+    ok: false,
+    generated_at: new Date().toISOString(),
+    error: details !== undefined ? { code, message, details } : { code, message },
+  };
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...CORS_HEADERS,
+      ...extraHeaders,
+    },
+  });
+}
+
+/**
+ * Constant-time UTF-8 string equality check (prevents timing leaks on Bearer secret).
+ * Zero Node.js built-ins.
+ */
+export function constantTimeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  const maxLen = Math.max(ab.length, bb.length);
+  let diff = ab.length ^ bb.length;
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (ab[i] ?? 0) ^ (bb[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+function checkBearerAuth(request: Request, expectedSecret: string | undefined): {
+  configured: boolean;
+  valid: boolean;
+} {
+  if (!expectedSecret || expectedSecret.length === 0) {
+    return { configured: false, valid: false };
+  }
+  const authHeader = request.headers.get('authorization');
+  if (!authHeader) return { configured: true, valid: false };
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match?.[1]) return { configured: true, valid: false };
+  return { configured: true, valid: constantTimeEqual(match[1].trim(), expectedSecret) };
+}
+
+function parseCanaryRunRecord(raw: unknown): { record: CanaryRunRecord | null; error?: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { record: null, error: 'Body must be a CanaryRunRecord JSON object' };
+  }
+  const o = raw as Record<string, unknown>;
+  if (typeof o.run_id !== 'string' || !o.run_id.trim()) {
+    return { record: null, error: 'Missing required string field: run_id' };
+  }
+  if (typeof o.timestamp !== 'string' || !Number.isFinite(Date.parse(o.timestamp))) {
+    return { record: null, error: 'Missing or invalid ISO8601 field: timestamp' };
+  }
+  if (o.network !== 'chiado') {
+    return { record: null, error: 'Canary network must be "chiado"' };
+  }
+  if (typeof o.pass !== 'boolean') {
+    return { record: null, error: 'Missing required boolean field: pass' };
+  }
+
+  const failedStage = (o.failed_stage ?? null) as CanaryFailedStage;
+  if (!VALID_FAILED_STAGES.has(failedStage)) {
+    return { record: null, error: `Invalid failed_stage: ${String(o.failed_stage)}` };
+  }
+
+  const numOrNull = (v: unknown): number | null =>
+    typeof v === 'number' && Number.isFinite(v) ? v : null;
+  const strOrNull = (v: unknown): string | null =>
+    typeof v === 'string' && v.trim() !== '' ? v.trim() : null;
+
+  const record: CanaryRunRecord = {
+    run_id: o.run_id.trim(),
+    timestamp: o.timestamp,
+    network: 'chiado',
+    pass: o.pass,
+    failed_stage: failedStage,
+    eon: numOrNull(o.eon),
+    identity: strOrNull(o.identity),
+    tx_hash: strOrNull(o.tx_hash),
+    lead_sec: typeof o.lead_sec === 'number' && Number.isFinite(o.lead_sec) ? o.lead_sec : 65,
+    decryption_timestamp: numOrNull(o.decryption_timestamp),
+    get_data_latency_ms: numOrNull(o.get_data_latency_ms),
+    register_latency_ms: numOrNull(o.register_latency_ms),
+    key_release_delay_ms: numOrNull(o.key_release_delay_ms),
+    local_encrypt_ms: numOrNull(o.local_encrypt_ms),
+    local_decrypt_ms: numOrNull(o.local_decrypt_ms),
+    plaintext_match: Boolean(o.plaintext_match),
+    api_decrypt_commitment_match: Boolean(o.api_decrypt_commitment_match),
+    poll_attempts:
+      typeof o.poll_attempts === 'number' && Number.isFinite(o.poll_attempts) ? o.poll_attempts : 0,
+    http_5xx_seen:
+      typeof o.http_5xx_seen === 'number' && Number.isFinite(o.http_5xx_seen) ? o.http_5xx_seen : 0,
+    sanitized_error: sanitizeErrorText(typeof o.sanitized_error === 'string' ? o.sanitized_error : null),
+    crypto_engine: 'pure-js-noble-bls12-381',
+  };
+
+  return { record };
+}
+
+export interface WorkerRuntimeDeps {
+  fetchImpl?: FetchLike;
+  nowMs?: () => number;
+}
+
+export function createWorkerHandler(deps: WorkerRuntimeDeps = {}) {
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const getNowMs = deps.nowMs ?? (() => Date.now());
+
+  return {
+    async fetch(request: Request, env: Env, _ctx?: ExecutionContext): Promise<Response> {
+      const url = new URL(request.url);
+      const { pathname } = url;
+
+      if (pathname.startsWith('/api/') && request.method === 'OPTIONS') {
+        return new Response(null, { status: 204, headers: CORS_HEADERS });
+      }
+
+      // 1. GET /api/health
+      if (pathname === '/api/health' && request.method === 'GET') {
+        let kvConnected = false;
+        try {
+          if (env.SHUTTERPULSE_KV) {
+            await env.SHUTTERPULSE_KV.get('pulse:latest', 'text');
+            kvConnected = true;
+          }
+        } catch {
+          kvConnected = false;
+        }
+        return jsonSuccess({
+          status: kvConnected ? 'ok' : 'degraded',
+          service: 'shutterpulse',
+          version: env.SHUTTERPULSE_VERSION || DEFAULT_VERSION,
+          kv_connected: kvConnected,
+          cpu_guard: '<2ms (zero on-worker BLS12-381)',
+        });
+      }
+
+      // 2. GET /api/overview
+      if (pathname === '/api/overview' && request.method === 'GET') {
+        const [pulse, canary, pulseHistory, canaryHistory, incidents] = await Promise.all([
+          readPulseLatest(env.SHUTTERPULSE_KV),
+          readCanaryLatest(env.SHUTTERPULSE_KV),
+          readPulseHistory(env.SHUTTERPULSE_KV),
+          readCanaryHistory(env.SHUTTERPULSE_KV),
+          readIncidents(env.SHUTTERPULSE_KV),
+        ]);
+
+        const data: OverviewResponseData = {
+          effective_status: deriveEffectiveStatus(pulse, canary),
+          pulse,
+          canary,
+          sla_24h: computeSla24h(pulseHistory, canaryHistory, getNowMs()),
+          incidents: incidents.filter((i) => i.status === 'open'),
+          signer_balances: pulse?.signer_balances ?? null,
+          known_bugs: buildKnownBugsLedger(pulse, canary),
+        };
+        return jsonSuccess(data, 200, { 'Cache-Control': 'public, max-age=30' });
+      }
+
+      // 3. GET /api/history?hours=24
+      if (pathname === '/api/history' && request.method === 'GET') {
+        const rawHours = Number(url.searchParams.get('hours') ?? '24');
+        const hours = Number.isFinite(rawHours) ? Math.min(168, Math.max(1, Math.round(rawHours))) : 24;
+        const cutoffMs = getNowMs() - hours * 60 * 60 * 1000;
+
+        const [pulseHistory, canaryHistory] = await Promise.all([
+          readPulseHistory(env.SHUTTERPULSE_KV),
+          readCanaryHistory(env.SHUTTERPULSE_KV),
+        ]);
+
+        const data: HistoryResponseData = {
+          hours,
+          pulse_history: pulseHistory.filter((p) => {
+            const t = Date.parse(p.timestamp);
+            return Number.isFinite(t) && t >= cutoffMs;
+          }),
+          canary_history: canaryHistory.filter((c) => {
+            const t = Date.parse(c.timestamp);
+            return Number.isFinite(t) && t >= cutoffMs;
+          }),
+        };
+        return jsonSuccess(data, 200, { 'Cache-Control': 'public, max-age=60' });
+      }
+
+      // 4. GET /api/incidents
+      if (pathname === '/api/incidents' && request.method === 'GET') {
+        const [incidents, pulse, canary] = await Promise.all([
+          readIncidents(env.SHUTTERPULSE_KV),
+          readPulseLatest(env.SHUTTERPULSE_KV),
+          readCanaryLatest(env.SHUTTERPULSE_KV),
+        ]);
+        const data: IncidentsResponseData = {
+          incidents,
+          known_bugs: buildKnownBugsLedger(pulse, canary),
+        };
+        return jsonSuccess(data, 200, { 'Cache-Control': 'public, max-age=30' });
+      }
+
+      // 5. POST /api/event/preflight
+      if (pathname === '/api/event/preflight' && request.method === 'POST') {
+        let body: EventPreflightRequestBody;
+        try {
+          body = (await request.json()) as EventPreflightRequestBody;
+        } catch {
+          return jsonError(400, 'INVALID_JSON', 'Request body must be valid JSON.');
+        }
+        const result = await runEventPreflight(body, fetchImpl);
+        return jsonSuccess(result);
+      }
+
+      // 6. POST /api/canary/ingest
+      if (pathname === '/api/canary/ingest' && request.method === 'POST') {
+        const auth = checkBearerAuth(request, env.CANARY_INGEST_SECRET);
+        if (!auth.configured) {
+          return jsonError(503, 'INGEST_SECRET_UNCONFIGURED', 'CANARY_INGEST_SECRET is not configured.');
+        }
+        if (!auth.valid) {
+          return jsonError(401, 'UNAUTHORIZED', 'Invalid or missing Bearer token.');
+        }
+
+        let rawBody: unknown;
+        try {
+          rawBody = await request.json();
+        } catch {
+          return jsonError(400, 'INVALID_JSON', 'Request body must be valid JSON.');
+        }
+
+        const parsed = parseCanaryRunRecord(rawBody);
+        if (!parsed.record) {
+          return jsonError(400, 'INVALID_CANARY_PAYLOAD', parsed.error ?? 'Invalid CanaryRunRecord.');
+        }
+
+        const { stored, incidentChanged } = await saveCanaryRun(env.SHUTTERPULSE_KV, parsed.record);
+        return jsonSuccess(
+          {
+            stored: true,
+            run_id: stored.run_id,
+            pass: stored.pass,
+            sanitized_error: stored.sanitized_error,
+            incident_changed: incidentChanged,
+          },
+          201,
+        );
+      }
+
+      // 7. POST /api/probe/now
+      if (pathname === '/api/probe/now' && request.method === 'POST') {
+        const auth = checkBearerAuth(request, env.CANARY_INGEST_SECRET);
+        if (!auth.valid) {
+          const cooldown = await checkAndAcquireProbeCooldown(env.SHUTTERPULSE_KV, getNowMs());
+          if (!cooldown.allowed) {
+            return jsonError(
+              429,
+              'PROBE_COOLDOWN_ACTIVE',
+              `On-demand probe is rate-limited; retry after ${cooldown.retryAfterSec}s.`,
+              { retry_after_sec: cooldown.retryAfterSec },
+              { 'Retry-After': String(cooldown.retryAfterSec) },
+            );
+          }
+        }
+
+        const snapshot = await runPulseProbes(fetchImpl);
+        const { incidentChanged } = await savePulseSnapshot(env.SHUTTERPULSE_KV, snapshot);
+        return jsonSuccess({ snapshot, incident_changed: incidentChanged });
+      }
+
+      if (pathname.startsWith('/api/')) {
+        return jsonError(404, 'NOT_FOUND', `Unknown API route: ${request.method} ${pathname}`);
+      }
+
+      // Static SPA assets fallback
+      if (env.ASSETS) {
+        return env.ASSETS.fetch(request);
+      }
+      return jsonError(404, 'NOT_FOUND', 'Static assets binding not mounted.');
+    },
+
+    async scheduled(_controller: ScheduledController, env: Env, ctx?: ExecutionContext): Promise<void> {
+      const work = (async () => {
+        const snapshot = await runPulseProbes(fetchImpl);
+        await savePulseSnapshot(env.SHUTTERPULSE_KV, snapshot);
+      })();
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(work);
+      } else {
+        await work;
+      }
+    },
+  };
+}
+
+export default createWorkerHandler();

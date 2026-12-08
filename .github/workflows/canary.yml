@@ -1,0 +1,47 @@
+name: ShutterPulse Chiado E2E Canary
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      lead_sec:
+        description: 'Seconds until decryptionTimestamp (default 65)'
+        required: false
+        default: '65'
+      poll_max_sec:
+        description: 'Max seconds to poll after unlock (default 120)'
+        required: false
+        default: '120'
+
+concurrency:
+  group: shutterpulse-chiado-canary
+  cancel-in-progress: false
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build shared contract package
+        run: npm run build:packages
+
+      - name: Run live Chiado BLS12-381 E2E Canary
+        env:
+          SHUTTERPULSE_INGEST_URL: ${{ secrets.SHUTTERPULSE_INGEST_URL }}
+          CANARY_INGEST_SECRET: ${{ secrets.CANARY_INGEST_SECRET }}
+          LEAD_SEC: ${{ inputs.lead_sec || '65' }}
+          POLL_MAX_SEC: ${{ inputs.poll_max_sec || '120' }}
+        run: node scripts/canary-runner.mjs

@@ -1,0 +1,32 @@
+{
+  "name": "@shutterpulse/shared",
+  "version": "1.0.0",
+  "description": "Shared TypeScript contracts, IP sanitizer, and Shutter Event-Trigger preflight validator",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./types": {
+      "types": "./dist/types.d.ts",
+      "default": "./dist/types.js"
+    },
+    "./event-validator": {
+      "types": "./dist/event-validator.d.ts",
+      "default": "./dist/event-validator.js"
+    },
+    "./sanitize": {
+      "types": "./dist/sanitize.d.ts",
+      "default": "./dist/sanitize.js"
+    }
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test test/event-validator.test.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}
