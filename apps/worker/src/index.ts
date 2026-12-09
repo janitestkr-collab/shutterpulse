@@ -13,19 +13,24 @@ import {
   buildKnownBugsLedger,
   checkAndAcquireProbeCooldown,
   computeSla24h,
+  computeSlaCumulative,
   deriveEffectiveStatus,
   readCanaryHistory,
   readCanaryLatest,
+  readDailyRollup,
   readIncidents,
   readPulseHistory,
   readPulseLatest,
   saveCanaryRun,
   savePulseSnapshot,
 } from './kv-store.js';
+import { buildSlaExportDataset, serializeSlaExportCsv } from './export.js';
 import { runEventPreflight, type EventPreflightRequestBody } from './preflight.js';
 import { runPulseProbes, type FetchLike } from './probes.js';
 
-const DEFAULT_VERSION = '1.0.0';
+const DEFAULT_VERSION = '1.1.0';
+const DEFAULT_CANARY_REPO = 'janitestkr-collab/shutterpulse';
+const BACKUP_CANARY_STALE_MS = 55 * 60 * 1000;
 const VALID_FAILED_STAGES = new Set<CanaryFailedStage>([
   null,
   'get_data',
@@ -270,17 +275,64 @@ export function createWorkerHandler(deps: WorkerRuntimeDeps = {}) {
           readCanaryHistory(env.SHUTTERPULSE_KV),
           readIncidents(env.SHUTTERPULSE_KV),
         ]);
+        const dailyRollup = await readDailyRollup(env.SHUTTERPULSE_KV, pulseHistory, canaryHistory);
 
         const data: OverviewResponseData = {
           effective_status: deriveEffectiveStatus(pulse, canary),
           pulse,
           canary,
           sla_24h: computeSla24h(pulseHistory, canaryHistory, getNowMs()),
+          sla_cumulative: computeSlaCumulative(dailyRollup),
           incidents: incidents.filter((i) => i.status === 'open'),
           signer_balances: pulse?.signer_balances ?? null,
           known_bugs: buildKnownBugsLedger(pulse, canary),
         };
         return jsonSuccess(data, 200, { 'Cache-Control': 'public, max-age=30' });
+      }
+
+      // 2b. GET /api/export/sla?format=json|csv
+      if (pathname === '/api/export/sla' && request.method === 'GET') {
+        const format = (url.searchParams.get('format') ?? 'json').trim().toLowerCase();
+        if (format !== 'json' && format !== 'csv') {
+          return jsonError(400, 'INVALID_FORMAT', 'Supported export formats are "json" and "csv".');
+        }
+
+        const [latestPulse, pulseHistory, canaryHistory] = await Promise.all([
+          readPulseLatest(env.SHUTTERPULSE_KV),
+          readPulseHistory(env.SHUTTERPULSE_KV),
+          readCanaryHistory(env.SHUTTERPULSE_KV),
+        ]);
+        const dailyRollup = await readDailyRollup(env.SHUTTERPULSE_KV, pulseHistory, canaryHistory);
+        const dataset = buildSlaExportDataset({
+          dailyRollup,
+          pulseHistory,
+          canaryHistory,
+          latestPulse,
+          nowIso: new Date(getNowMs()).toISOString(),
+        });
+
+        if (format === 'csv') {
+          const csv = serializeSlaExportCsv(dataset);
+          return new Response(csv, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/csv; charset=utf-8',
+              'Content-Disposition': 'attachment; filename="shutterpulse-sla-export.csv"',
+              'Cache-Control': 'public, max-age=60',
+              ...CORS_HEADERS,
+            },
+          });
+        }
+
+        return new Response(JSON.stringify(dataset, null, 2), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="shutterpulse-sla-export.json"',
+            'Cache-Control': 'public, max-age=60',
+            ...CORS_HEADERS,
+          },
+        });
       }
 
       // 3. GET /api/history?hours=24
@@ -334,8 +386,11 @@ export function createWorkerHandler(deps: WorkerRuntimeDeps = {}) {
         return jsonSuccess(result);
       }
 
-      // 6. POST /api/canary/ingest
-      if (pathname === '/api/canary/ingest' && request.method === 'POST') {
+      // 6. POST /api/canary/ingest (also accepts /api/canary/report alias)
+      if (
+        (pathname === '/api/canary/ingest' || pathname === '/api/canary/report') &&
+        request.method === 'POST'
+      ) {
         const auth = checkBearerAuth(request, env.CANARY_INGEST_SECRET);
         if (!auth.configured) {
           return jsonError(503, 'INGEST_SECRET_UNCONFIGURED', 'CANARY_INGEST_SECRET is not configured.');
@@ -411,6 +466,35 @@ export function createWorkerHandler(deps: WorkerRuntimeDeps = {}) {
       const work = (async () => {
         const snapshot = await runPulseProbes(fetchImpl);
         await savePulseSnapshot(env.SHUTTERPULSE_KV, snapshot);
+
+        // Optional secret-guarded backup dispatch: ONLY fires if GH_CANARY_DISPATCH_TOKEN is configured
+        // AND the latest canary is missing or >= 55 min stale (prevents duplicates when GitHub cron works).
+        const dispatchToken = env.GH_CANARY_DISPATCH_TOKEN?.trim();
+        if (dispatchToken) {
+          try {
+            const latestCanary = await readCanaryLatest(env.SHUTTERPULSE_KV);
+            const lastMs = latestCanary ? Date.parse(latestCanary.timestamp) : 0;
+            const ageMs = Number.isFinite(lastMs) && lastMs > 0 ? getNowMs() - lastMs : Infinity;
+            if (ageMs >= BACKUP_CANARY_STALE_MS) {
+              const repo = (env.GH_CANARY_REPO?.trim() || DEFAULT_CANARY_REPO).replace(/^\/+|\/+$/g, '');
+              await fetchImpl(
+                `https://api.github.com/repos/${repo}/actions/workflows/canary.yml/dispatches`,
+                {
+                  method: 'POST',
+                  headers: {
+                    Accept: 'application/vnd.github+json',
+                    Authorization: `Bearer ${dispatchToken}`,
+                    'Content-Type': 'application/json',
+                    'User-Agent': 'ShutterPulse-Worker/1.1',
+                  },
+                  body: JSON.stringify({ ref: 'main' }),
+                },
+              );
+            }
+          } catch {
+            // Non-fatal: never block the 15-min probe cron if GitHub API is transiently unreachable
+          }
+        }
       })();
       if (ctx?.waitUntil) {
         ctx.waitUntil(work);

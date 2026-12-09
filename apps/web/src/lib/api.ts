@@ -18,6 +18,10 @@ import { buildEmpiricalFallbackData } from './fixtures';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
+export function getSlaExportUrl(format: 'csv' | 'json'): string {
+  return `${API_BASE}/api/export/sla?format=${format}`;
+}
+
 async function fetchApiJson<T>(path: string, init?: RequestInit): Promise<ApiResponse<T>> {
   const resp = await fetch(`${API_BASE}${path}`, {
     ...init,

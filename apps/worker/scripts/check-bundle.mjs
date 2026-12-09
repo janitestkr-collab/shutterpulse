@@ -38,7 +38,7 @@ const forbiddenImports = inputPaths.filter(
     p.includes('blst'),
 );
 
-console.log(`Worker bundle check: ${rawKb} KB raw | ${gzipKb} KB gzipped (limit: 150.00 KB gzipped)`);
+console.log(`Worker bundle check: ${rawKb} KB raw | ${gzipKb} KB gzipped (limit: 20.00 KB gzipped)`);
 console.log(`Bundled modules (${inputPaths.length}): ${inputPaths.join(', ')}`);
 
 if (forbiddenImports.length > 0) {
@@ -54,9 +54,9 @@ if (
   console.error('FAIL: BLS12-381 crypto code leaked into worker bundle!');
   process.exit(1);
 }
-if (gzipBytes > 150 * 1024) {
-  console.error(`FAIL: Worker gzipped bundle ${gzipKb} KB exceeds 150 KB cap!`);
+if (gzipBytes > 20 * 1024) {
+  console.error(`FAIL: Worker gzipped bundle ${gzipKb} KB exceeds 20 KB cap!`);
   process.exit(1);
 }
 
-console.log('PASS: Worker bundle is < 150 KB gzipped and contains ZERO @noble/curves / BLS12-381 imports.');
+console.log('PASS: Worker bundle is < 20 KB gzipped and contains ZERO @noble/curves / BLS12-381 imports.');

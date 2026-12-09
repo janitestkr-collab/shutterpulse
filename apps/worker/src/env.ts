@@ -33,4 +33,6 @@ export interface Env {
   ASSETS?: Fetcher;
   CANARY_INGEST_SECRET?: string;
   SHUTTERPULSE_VERSION?: string;
+  GH_CANARY_DISPATCH_TOKEN?: string;
+  GH_CANARY_REPO?: string;
 }

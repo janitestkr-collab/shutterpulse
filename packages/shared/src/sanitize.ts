@@ -16,6 +16,15 @@ const PRIVATE_IPV6_REGEX =
 const HTML_DOC_REGEX = /<!doctype\s+html|<html[\s>]/i;
 
 const MAX_SANITIZED_LEN = 400;
+const CSV_FORMULA_PREFIX_REGEX = /^(?:[\t\r]|[\t\r ]*[=+\-@])/;
+
+export function redactNetworkIdentifiers(input: string): string {
+  return input
+    .replace(DIAL_TCP_HOST_REGEX, '$1[redacted-endpoint]')
+    .replace(PRIVATE_IPV4_REGEX, '[redacted-private-ip]')
+    .replace(NETWORK_IPV4_PORT_REGEX, '[redacted-ip-port]')
+    .replace(PRIVATE_IPV6_REGEX, '[redacted-ipv6]');
+}
 
 export function sanitizeErrorText(input: string | null | undefined): string | null {
   if (input == null) return null;
@@ -31,16 +40,33 @@ export function sanitizeErrorText(input: string | null | undefined): string | nu
       : 'Upstream HTML error page (body redacted)';
   }
 
-  let out = trimmed
-    .replace(DIAL_TCP_HOST_REGEX, '$1[redacted-endpoint]')
-    .replace(PRIVATE_IPV4_REGEX, '[redacted-private-ip]')
-    .replace(NETWORK_IPV4_PORT_REGEX, '[redacted-ip-port]')
-    .replace(PRIVATE_IPV6_REGEX, '[redacted-ipv6]')
-    .replace(/\s+/g, ' ')
-    .trim();
+  let out = redactNetworkIdentifiers(trimmed).replace(/\s+/g, ' ').trim();
 
   if (out.length > MAX_SANITIZED_LEN) {
     out = out.slice(0, MAX_SANITIZED_LEN - 3) + '...';
+  }
+  return out;
+}
+
+/**
+ * RFC 4180 CSV cell formatter with private-IP redaction and OWASP CSV formula-injection guard.
+ * Neutralizes strings beginning with =, +, -, @, TAB, or CR so spreadsheet apps never evaluate formulas.
+ */
+export function csvSafeCell(value: string | number | boolean | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? String(value) : '';
+  }
+  if (typeof value === 'boolean') {
+    return value ? 'true' : 'false';
+  }
+
+  let out = redactNetworkIdentifiers(String(value)).replace(/\r\n|\r|\n/g, ' ');
+  if (CSV_FORMULA_PREFIX_REGEX.test(out)) {
+    out = `'${out}`;
+  }
+  if (out.includes(',') || out.includes('"') || out.includes('\r') || out.includes('\n')) {
+    return `"${out.replace(/"/g, '""')}"`;
   }
   return out;
 }

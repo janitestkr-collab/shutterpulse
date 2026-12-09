@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ExternalLink, ShieldCheck } from 'lucide-react';
+import { Download, ExternalLink, ShieldCheck } from 'lucide-react';
 import { SHUTTER_NETWORKS } from '@shutterpulse/shared';
-import type { KnownBugRecord, TelemetryBundle } from '../types';
+import type { KnownBugRecord, PulseSnapshot, TelemetryBundle } from '../types';
+import { getSlaExportUrl } from '../lib/api';
 import { formatDurationBetween, formatUtcTime, shortHash } from '../lib/format';
 import { StatusBadge, type BadgeTone } from './StatusBadge';
 
@@ -9,7 +10,10 @@ interface ReadinessLedgerTabProps {
   bundle: TelemetryBundle;
 }
 
-function bugStatusBadge(bug: KnownBugRecord): { tone: BadgeTone; label: string } {
+function bugStatusBadge(
+  bug: KnownBugRecord,
+  pulse: PulseSnapshot | null,
+): { tone: BadgeTone; label: string } {
   if (bug.live_detected === true) {
     if (bug.id === 'B5') return { tone: 'ok', label: 'Mitigated in ShutterPulse' };
     if (bug.status === 'pr-ready') return { tone: 'warn', label: 'Detected Live · PR Ready' };
@@ -17,6 +21,17 @@ function bugStatusBadge(bug: KnownBugRecord): { tone: BadgeTone; label: string }
   }
   if (bug.live_detected === false) {
     return { tone: 'ok', label: 'Resolved on Live API' };
+  }
+  if (bug.id === 'B2' || bug.id === 'B4') {
+    if (!pulse) {
+      return { tone: 'neutral', label: 'Inconclusive (Awaiting Probe)' };
+    }
+    const probeId = bug.id === 'B2' ? 'chiado_event_compile_b2_check' : 'chiado_docs_slash';
+    const probe = pulse.probes.find((p) => p.id === probeId);
+    if (!probe || probe.status_code >= 500 || probe.status_code === 0) {
+      return { tone: 'warn', label: 'Inconclusive (Upstream 5xx)' };
+    }
+    return { tone: 'warn', label: `Inconclusive (HTTP ${probe.status_code})` };
   }
   switch (bug.status) {
     case 'pr-ready':
@@ -73,6 +88,7 @@ function resolveUpstreamRef(ref: string): { href: string; label: string } | null
 export function ReadinessLedgerTab({ bundle }: ReadinessLedgerTabProps) {
   const [filter, setFilter] = useState<'all' | 'open' | 'resolved'>('all');
   const { incidents, known_bugs } = bundle.incidents;
+  const latestPulse = bundle.overview.pulse;
 
   const openCount = incidents.filter((i) => i.status === 'open').length;
   const resolvedCount = incidents.filter((i) => i.status === 'resolved').length;
@@ -102,6 +118,22 @@ export function ReadinessLedgerTab({ bundle }: ReadinessLedgerTabProps) {
               withDot
             />
             <StatusBadge tone="info" label="B1–B5 Empirical Audit" icon="shield" />
+            <a
+              href={getSlaExportUrl('csv')}
+              download="shutterpulse-sla-export.csv"
+              className="btn btn-sm"
+            >
+              <Download size={14} aria-hidden="true" />
+              <span>Download SLA CSV</span>
+            </a>
+            <a
+              href={getSlaExportUrl('json')}
+              download="shutterpulse-sla-export.json"
+              className="btn btn-sm"
+            >
+              <Download size={14} aria-hidden="true" />
+              <span>Download SLA JSON</span>
+            </a>
           </div>
         </div>
       </section>
@@ -114,7 +146,7 @@ export function ReadinessLedgerTab({ bundle }: ReadinessLedgerTabProps) {
               Verified Production Blockers &amp; Upstream PR Audit (B1–B5)
             </h2>
             <p className="panel-subtitle">
-              Live probe signals automatically cross-verify B1 (Chiado Eon-16 stall), B2 (concatenated multi-JSON HTTP 400), and B4 (/docs/ 404 redirect) against live Chiado Staging every 15–30 minutes.
+              Live probe signals automatically cross-verify B1 (Chiado Eon-16 stall), B2 (concatenated multi-JSON HTTP 400), and B4 (/docs/ 404 redirect) against live Chiado Staging every 15–60 minutes. Upstream HTTP 5xx outages mark B2/B4 inconclusive instead of resolved.
             </p>
           </div>
         </div>
@@ -132,7 +164,7 @@ export function ReadinessLedgerTab({ bundle }: ReadinessLedgerTabProps) {
             </thead>
             <tbody>
               {known_bugs.map((bug) => {
-                const badge = bugStatusBadge(bug);
+                const badge = bugStatusBadge(bug, latestPulse);
                 return (
                   <tr key={bug.id}>
                     <td data-label="ID">
@@ -202,7 +234,7 @@ export function ReadinessLedgerTab({ bundle }: ReadinessLedgerTabProps) {
               Automated Incident Timeline
             </h2>
             <p className="panel-subtitle">
-              Opened and resolved strictly on state transitions inside Cloudflare KV (<code className="mono">incidents:log</code>) to keep daily KV writes under 31% of the free-tier ceiling.
+              Opened and resolved strictly on state transitions inside Cloudflare KV (<code className="mono">incidents:log</code>) alongside the 14-day cumulative rollup (<code className="mono">sla:daily:14d</code>) to stay under 45% of the free-tier write ceiling.
             </p>
           </div>
 
@@ -310,7 +342,7 @@ export function ReadinessLedgerTab({ bundle }: ReadinessLedgerTabProps) {
           <div className="signer-card">
             <span className="signer-network">Worker CPU &amp; KV Budget Guard</span>
             <p className="callout-body">
-              Cloudflare Worker stays under <strong>2 ms CPU/invocation</strong> (5× below the 10 ms free-tier limit) by running pure-JS BLS12-381 pairings client-side in your browser and inside GitHub Actions canaries. Total KV writes stay at <strong>&le; 308 / 1,000 free writes/day</strong>.
+              Cloudflare Worker stays under <strong>2 ms CPU/invocation</strong> (5× below the 10 ms free-tier limit) by running pure-JS BLS12-381 pairings client-side in your browser and inside GitHub Actions canaries. Total KV writes (including the 14-day cumulative SLA rollup) stay at <strong>&le; 380 / 1,000 free writes/day</strong>.
             </p>
           </div>
           <div className="signer-card">

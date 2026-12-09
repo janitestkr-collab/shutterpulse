@@ -5,6 +5,7 @@ import {
   parseEventSignature,
   parseShutterApiError,
   sanitizeErrorText,
+  csvSafeCell,
 } from '../dist/index.js';
 
 const VALID_CONTRACT = '0x3465a347342B72BCf800aBf814324ba4a803c32b';
@@ -202,4 +203,26 @@ test('sanitizeErrorText strips all private IPs, dial tcp hosts, and raw IPv4:por
   assert.ok(!clean.includes('127.0.0.1'));
   assert.ok(clean.includes('[redacted-endpoint]'));
   assert.ok(clean.includes('[redacted-private-ip]'));
+});
+
+test('csvSafeCell neutralizes CSV formula injection, strips private IPs, and enforces RFC 4180 quoting', () => {
+  assert.equal(csvSafeCell('=CMD|"/C calc"!A0'), `"'=CMD|""/C calc""!A0"`);
+  assert.equal(csvSafeCell('+1+1'), `'+1+1`);
+  assert.equal(csvSafeCell('-2+3'), `'-2+3`);
+  assert.equal(csvSafeCell('@SUM(1,1)'), `"'@SUM(1,1)"`);
+  assert.equal(csvSafeCell('  =HYPERLINK("http://evil")'), `"'  =HYPERLINK(""http://evil"")"`);
+  assert.equal(csvSafeCell('\t=1+1'), `'\t=1+1`);
+  // Private IP redaction inside CSV cells
+  const ipCell = csvSafeCell('dial tcp 10.42.9.17:3000 -> 192.168.1.50');
+  assert.ok(!ipCell.includes('10.42.9.17'));
+  assert.ok(!ipCell.includes('192.168.1.50'));
+  assert.ok(ipCell.includes('[redacted-endpoint]'));
+  assert.ok(ipCell.includes('[redacted-private-ip]'));
+  // Normal numbers, booleans, dates, and nulls stay clean
+  assert.equal(csvSafeCell(42.5), '42.5');
+  assert.equal(csvSafeCell(true), 'true');
+  assert.equal(csvSafeCell(null), '');
+  assert.equal(csvSafeCell('2026-12-09'), '2026-12-09');
+  // Commas & newlines properly handled per RFC 4180
+  assert.equal(csvSafeCell('line1\r\nline2, "quoted"'), '"line1 line2, ""quoted"""');
 });

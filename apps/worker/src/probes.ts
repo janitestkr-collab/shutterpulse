@@ -207,6 +207,12 @@ async function probeDocsEndpoint(
     const resp = await fetchWithTimeout(fetchImpl, url, { method: 'GET', redirect: 'manual' });
     const latencyMs = Math.max(1, Date.now() - started);
     const ok = resp.status >= 200 && resp.status < 400;
+    let note: string | undefined;
+    if (id === 'chiado_docs_slash' && resp.status === 404) {
+      note = 'B4: /docs/ returns 404 instead of Swagger index';
+    } else if (resp.status >= 500) {
+      note = `Inconclusive: upstream HTTP ${resp.status}`;
+    }
     return {
       id,
       label,
@@ -215,7 +221,7 @@ async function probeDocsEndpoint(
       status_code: resp.status,
       latency_ms: latencyMs,
       ok,
-      note: resp.status === 404 ? 'B4: /docs/ returns 404 instead of Swagger index' : undefined,
+      note,
     };
   } catch (err) {
     return {
@@ -226,7 +232,7 @@ async function probeDocsEndpoint(
       status_code: 0,
       latency_ms: Math.max(1, Date.now() - started),
       ok: false,
-      note: sanitizeErrorText(err instanceof Error ? err.message : String(err)) ?? 'Fetch error',
+      note: `Inconclusive: ${sanitizeErrorText(err instanceof Error ? err.message : String(err)) ?? 'Fetch error'}`,
     };
   }
 }
@@ -284,7 +290,7 @@ async function probeEventCompileValid(fetchImpl: FetchLike): Promise<EndpointPro
 
 async function probeEventCompileB2Bug(
   fetchImpl: FetchLike,
-): Promise<{ probe: EndpointProbe; malformedBugPresent: boolean }> {
+): Promise<{ probe: EndpointProbe; malformedBugPresent: boolean | null }> {
   const url = `${SHUTTER_NETWORKS.chiado.apiBase}/event/compile_trigger_definition`;
   const started = Date.now();
   try {
@@ -296,10 +302,12 @@ async function probeEventCompileB2Bug(
     const latencyMs = Math.max(1, Date.now() - started);
     const text = await resp.text();
     const parsed = parseShutterApiError(text, resp.status);
-    const malformed = resp.status === 400 && parsed.is_malformed_multi_json;
+    // Tri-state: true = confirmed B2 on HTTP 400; false = verified single-JSON HTTP 400; null = inconclusive (5xx/other)
+    const malformedBugPresent: boolean | null =
+      resp.status === 400 ? parsed.is_malformed_multi_json : null;
 
     return {
-      malformedBugPresent: malformed,
+      malformedBugPresent,
       probe: {
         id: 'chiado_event_compile_b2_check',
         label: 'Event Compile Error JSON Integrity (B2)',
@@ -307,17 +315,20 @@ async function probeEventCompileB2Bug(
         url,
         status_code: resp.status,
         latency_ms: latencyMs,
-        ok: resp.status === 400 && !malformed,
-        note: malformed
-          ? `B2 active: HTTP 400 concatenated ${parsed.chunk_count} JSON payloads`
-          : resp.status === 400
-            ? 'Valid single-JSON HTTP 400 error body'
-            : `Unexpected HTTP ${resp.status}`,
+        ok: malformedBugPresent === false,
+        note:
+          malformedBugPresent === true
+            ? `B2 active: HTTP 400 concatenated ${parsed.chunk_count} JSON payloads`
+            : malformedBugPresent === false
+              ? 'Valid single-JSON HTTP 400 error body'
+              : resp.status >= 500
+                ? `Inconclusive: upstream HTTP ${resp.status}`
+                : `Inconclusive: unexpected HTTP ${resp.status}`,
       },
     };
   } catch (err) {
     return {
-      malformedBugPresent: false,
+      malformedBugPresent: null,
       probe: {
         id: 'chiado_event_compile_b2_check',
         label: 'Event Compile Error JSON Integrity (B2)',
@@ -326,7 +337,7 @@ async function probeEventCompileB2Bug(
         status_code: 0,
         latency_ms: Math.max(1, Date.now() - started),
         ok: false,
-        note: sanitizeErrorText(err instanceof Error ? err.message : String(err)) ?? 'Fetch error',
+        note: `Inconclusive: ${sanitizeErrorText(err instanceof Error ? err.message : String(err)) ?? 'Fetch error'}`,
       },
     };
   }
@@ -388,13 +399,21 @@ export async function runPulseProbes(fetchImpl: FetchLike = fetch): Promise<Puls
   ];
   const signer_balances = { chiado: chiadoBal, mainnet: mainnetBal };
 
+  // Tri-state B4: true = 404 confirmed; false = 2xx/3xx verified healthy; null = inconclusive (5xx/timeout/unexpected)
+  const docsSlash404Present: boolean | null =
+    docsSlashProbe.status_code === 404
+      ? true
+      : docsSlashProbe.status_code >= 200 && docsSlashProbe.status_code < 400
+        ? false
+        : null;
+
   return {
     timestamp: new Date().toISOString(),
     overall_status: derivePulseStatus(probes, signer_balances),
     chiado_eon: getDataRes.eon,
     probes,
     malformed_400_bug_present: compileB2Res.malformedBugPresent,
-    docs_slash_404_present: docsSlashProbe.status_code === 404,
+    docs_slash_404_present: docsSlash404Present,
     signer_balances,
   };
 }

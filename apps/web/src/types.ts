@@ -13,6 +13,9 @@ import type {
   PulseSnapshot,
   ServiceStatus,
   SignerBalanceSnapshot,
+  SlaCumulativeSummary,
+  SlaDailyRollupBucket,
+  SlaExportDataset,
   SlaSummary24h,
   ValidationIssue,
 } from '@shutterpulse/shared';
@@ -32,6 +35,9 @@ export type {
   PulseSnapshot,
   ServiceStatus,
   SignerBalanceSnapshot,
+  SlaCumulativeSummary,
+  SlaDailyRollupBucket,
+  SlaExportDataset,
   SlaSummary24h,
   ValidationIssue,
 };

@@ -1,8 +1,13 @@
 name: ShutterPulse Chiado E2E Canary
 
+# Hourly off-peak schedule (:17 UTC) avoids GitHub Actions free-tier sub-hourly throttling
+# on new repositories while delivering 240+ authentic BLS12-381 Canary runs over 10 days.
+# Optional backup: Cloudflare Worker scheduled() can dispatch workflow_dispatch if
+# GH_CANARY_DISPATCH_TOKEN (fine-grained PAT with actions:write) is configured as a Worker secret,
+# or operators can run `node scripts/dispatch-canary.mjs` externally without relying on GH cron.
 on:
   schedule:
-    - cron: '13,43 * * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
       lead_sec:
@@ -13,6 +18,9 @@ on:
         description: 'Max seconds to poll after unlock (default 120)'
         required: false
         default: '120'
+
+permissions:
+  contents: read
 
 concurrency:
   group: shutterpulse-chiado-canary

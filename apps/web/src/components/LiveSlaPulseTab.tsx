@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Check,
   Copy,
+  Download,
   ExternalLink,
   Fuel,
   Play,
@@ -10,7 +11,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { SHUTTER_NETWORKS } from '@shutterpulse/shared';
-import type { SignerBalanceSnapshot, TelemetryBundle } from '../types';
+import type { EndpointProbe, SignerBalanceSnapshot, TelemetryBundle } from '../types';
 import {
   copyToClipboard,
   formatInt,
@@ -22,9 +23,28 @@ import {
   formatXdai,
   shortHash,
 } from '../lib/format';
-import { triggerLightweightProbe, type ProbeTriggerResult } from '../lib/api';
+import { getSlaExportUrl, triggerLightweightProbe, type ProbeTriggerResult } from '../lib/api';
 import { LatencyChart } from './LatencyChart';
-import { StatusBadge, serviceStatusMeta } from './StatusBadge';
+import { StatusBadge, serviceStatusMeta, type BadgeTone } from './StatusBadge';
+
+function triStateBugSummaryBadge(
+  bugId: 'B2' | 'B4',
+  detected: boolean | null,
+  probe?: EndpointProbe,
+): { tone: BadgeTone; label: string } {
+  if (detected === true) {
+    return bugId === 'B2'
+      ? { tone: 'warn', label: 'B2 Multi-JSON 400 Active' }
+      : { tone: 'info', label: 'B4 /docs/ 404 Active' };
+  }
+  if (detected === false) {
+    return { tone: 'ok', label: `${bugId} Resolved` };
+  }
+  if (probe && probe.status_code > 0 && probe.status_code < 500) {
+    return { tone: 'warn', label: `${bugId} Inconclusive (HTTP ${probe.status_code})` };
+  }
+  return { tone: 'warn', label: `${bugId} Inconclusive (Upstream 5xx)` };
+}
 
 interface LiveSlaPulseTabProps {
   bundle: TelemetryBundle;
@@ -215,8 +235,17 @@ export function LiveSlaPulseTab({
                 <strong>{canary ? formatRelativeAge(canary.timestamp) : 'No canary ingested'}</strong>
               </span>
               <span className="meta-item">
-                Cadence: 15m Worker probes · 30m GitHub Actions real crypto E2E
+                Cadence: 15m Worker probes · hourly (:17 UTC) GitHub Actions real crypto E2E
               </span>
+              {overview.sla_cumulative && overview.sla_cumulative.days_tracked > 0 && (
+                <span className="meta-item tabular">
+                  14d Rollup:{' '}
+                  <strong>
+                    {formatInt(overview.sla_cumulative.total_pulse_samples)} probes ·{' '}
+                    {formatInt(overview.sla_cumulative.total_canary_runs)} canaries
+                  </strong>
+                </span>
+              )}
             </div>
           </div>
 
@@ -246,6 +275,24 @@ export function LiveSlaPulseTab({
                     : 'Run Lightweight Probe'}
               </span>
             </button>
+
+            <a
+              href={getSlaExportUrl('csv')}
+              download="shutterpulse-sla-export.csv"
+              className="btn btn-sm"
+            >
+              <Download size={14} aria-hidden="true" />
+              <span>Download SLA CSV</span>
+            </a>
+
+            <a
+              href={getSlaExportUrl('json')}
+              download="shutterpulse-sla-export.json"
+              className="btn btn-sm"
+            >
+              <Download size={14} aria-hidden="true" />
+              <span>Download SLA JSON</span>
+            </a>
           </div>
         </div>
 
@@ -442,18 +489,18 @@ export function LiveSlaPulseTab({
               Tracks core encryption data, Event-Trigger compilation, B2 malformed-400 regression integrity, and B4 Swagger /docs/ redirect health.
             </p>
           </div>
-          {pulse && (
-            <div className="btn-row">
-              <StatusBadge
-                tone={pulse.malformed_400_bug_present ? 'warn' : 'ok'}
-                label={pulse.malformed_400_bug_present ? 'B2 Multi-JSON 400 Active' : 'B2 Resolved'}
-              />
-              <StatusBadge
-                tone={pulse.docs_slash_404_present ? 'info' : 'ok'}
-                label={pulse.docs_slash_404_present ? 'B4 /docs/ 404 Active' : 'B4 Resolved'}
-              />
-            </div>
-          )}
+          {pulse && (() => {
+            const b2Probe = pulse.probes.find((p) => p.id === 'chiado_event_compile_b2_check');
+            const b4Probe = pulse.probes.find((p) => p.id === 'chiado_docs_slash');
+            const b2Badge = triStateBugSummaryBadge('B2', pulse.malformed_400_bug_present, b2Probe);
+            const b4Badge = triStateBugSummaryBadge('B4', pulse.docs_slash_404_present, b4Probe);
+            return (
+              <div className="btn-row">
+                <StatusBadge tone={b2Badge.tone} label={b2Badge.label} />
+                <StatusBadge tone={b4Badge.tone} label={b4Badge.label} />
+              </div>
+            );
+          })()}
         </div>
 
         <div className="view-stack">
@@ -464,7 +511,8 @@ export function LiveSlaPulseTab({
               {pulse.probes.map((probe) => {
                 const isRegressionCheck =
                   probe.id === 'chiado_event_compile_b2_check' || probe.id === 'chiado_docs_slash';
-                const tone = probe.ok ? 'ok' : isRegressionCheck ? 'warn' : 'err';
+                const isUpstreamOutage = probe.status_code >= 500 || probe.status_code === 0;
+                const tone = probe.ok ? 'ok' : isUpstreamOutage ? 'err' : isRegressionCheck ? 'warn' : 'err';
                 const statusLabel = probe.ok
                   ? `HTTP ${probe.status_code} OK`
                   : probe.status_code > 0
@@ -486,7 +534,7 @@ export function LiveSlaPulseTab({
                     <StatusBadge
                       tone={tone}
                       label={statusLabel}
-                      icon={probe.ok ? 'check' : isRegressionCheck ? 'warn' : 'err'}
+                      icon={probe.ok ? 'check' : isUpstreamOutage ? 'err' : isRegressionCheck ? 'warn' : 'err'}
                     />
                   </div>
                 );
@@ -506,7 +554,7 @@ export function LiveSlaPulseTab({
               Recent Real BLS12-381 E2E Canary Runs
             </h2>
             <p className="panel-subtitle">
-              Scheduled every 30 minutes on GitHub Actions using pure-JS @shutterpulse/crypto: fetch eon key → encrypt locally → register on Chiado → poll keyper release → decrypt locally &amp; verify plaintext.
+              Scheduled hourly (:17 UTC) on GitHub Actions using pure-JS @shutterpulse/crypto: fetch eon key → encrypt locally → register on Chiado → poll keyper release → decrypt locally &amp; verify plaintext.
             </p>
           </div>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--ink-muted)', fontSize: '12px' }}>

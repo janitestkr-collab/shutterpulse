@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorkerHandler, constantTimeEqual } from '../dist/index.js';
-import { MIN_EFFECTIVE_GAS_PRICE_WEI, probeSignerBalance } from '../dist/probes.js';
+import { MIN_EFFECTIVE_GAS_PRICE_WEI, probeSignerBalance, runPulseProbes } from '../dist/probes.js';
 import {
   KV_KEYS,
   MAX_CANARY_HISTORY,
+  MAX_DAILY_ROLLUP_DAYS,
   MAX_PULSE_HISTORY,
   savePulseSnapshot,
 } from '../dist/kv-store.js';
@@ -498,4 +499,383 @@ test('Security headers and real SVG /favicon.ico apply across API, favicon, and 
   assert.equal(favHead.status, 200);
   assert.ok((favHead.headers.get('content-type') ?? '').startsWith('image/svg+xml'));
   assert.equal(await favHead.text(), '');
+});
+
+test('Tri-state B2/B4 logic returns null (inconclusive) on HTTP 502/503/network errors and never false-green', async () => {
+  // 1. HTTP 502 outage across Chiado endpoints -> B2 & B4 MUST be null (never false!)
+  const { fetchImpl: fetch502 } = createMockFetch({
+    handler: async (url) => {
+      if (url.includes('shutter-api.chiado.staging.shutter.network')) {
+        return new Response('<html><title>502 Bad Gateway</title></html>', { status: 502 });
+      }
+      return null;
+    },
+  });
+  const snap502 = await runPulseProbes(fetch502);
+  assert.equal(snap502.malformed_400_bug_present, null, 'B2 must be null on HTTP 502');
+  assert.equal(snap502.docs_slash_404_present, null, 'B4 must be null on HTTP 502');
+  assert.equal(snap502.overall_status, 'outage');
+
+  // Verify /api/overview reflects live_detected: null (never false-green)
+  const kv = createMemoryKV();
+  const worker = createWorkerHandler({ fetchImpl: fetch502 });
+  const env = { SHUTTERPULSE_KV: kv };
+  await worker.scheduled({ cron: '*/15 * * * *', scheduledTime: Date.now(), noRetry() {} }, env);
+  const ov502 = (await (await worker.fetch(new Request('https://pulse.test/api/overview'), env)).json()).data;
+  assert.equal(ov502.pulse.malformed_400_bug_present, null);
+  assert.equal(ov502.pulse.docs_slash_404_present, null);
+  assert.equal(ov502.known_bugs.find((b) => b.id === 'B2').live_detected, null);
+  assert.equal(ov502.known_bugs.find((b) => b.id === 'B4').live_detected, null);
+
+  // 2. HTTP 503 Service Unavailable -> B2 & B4 MUST be null
+  const { fetchImpl: fetch503 } = createMockFetch({
+    handler: async (url) => {
+      if (url.includes('shutter-api.chiado.staging.shutter.network')) {
+        return new Response('Service Unavailable', { status: 503 });
+      }
+      return null;
+    },
+  });
+  const snap503 = await runPulseProbes(fetch503);
+  assert.equal(snap503.malformed_400_bug_present, null, 'B2 must be null on HTTP 503');
+  assert.equal(snap503.docs_slash_404_present, null, 'B4 must be null on HTTP 503');
+
+  // 3. Network timeout / fetch error (status_code 0) -> B2 & B4 MUST be null
+  const { fetchImpl: fetchErr } = createMockFetch({
+    handler: async (url) => {
+      if (url.includes('shutter-api.chiado.staging.shutter.network')) {
+        throw new Error('connect ETIMEDOUT 10.0.0.5:443');
+      }
+      return null;
+    },
+  });
+  const snapErr = await runPulseProbes(fetchErr);
+  assert.equal(snapErr.malformed_400_bug_present, null, 'B2 must be null on network error');
+  assert.equal(snapErr.docs_slash_404_present, null, 'B4 must be null on network error');
+  const b2ProbeErr = snapErr.probes.find((p) => p.id === 'chiado_event_compile_b2_check');
+  assert.ok(!b2ProbeErr.note.includes('10.0.0.5'), 'Probe note must redact private IP');
+
+  // 4. Verified fixed on reachable healthy server (clean single-JSON 400 & 200 /docs/) -> false
+  const { fetchImpl: fetchFixed } = createMockFetch({
+    handler: async (url, init) => {
+      if (url.endsWith('/docs/')) {
+        return new Response('<html>Swagger</html>', { status: 200 });
+      }
+      if (url.includes('/api/event/compile_trigger_definition')) {
+        const parsedBody = init.body ? JSON.parse(String(init.body)) : {};
+        if (!parsedBody.eventSig || parsedBody.contract === '0x0000000000000000000000000000000000000000') {
+          return new Response(
+            JSON.stringify({ description: 'invalid trigger', statusCode: 400 }),
+            { status: 400, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+      }
+      return null;
+    },
+  });
+  const snapFixed = await runPulseProbes(fetchFixed);
+  assert.equal(snapFixed.malformed_400_bug_present, false, 'Clean single-JSON 400 must be false');
+  assert.equal(snapFixed.docs_slash_404_present, false, 'HTTP 200 on /docs/ must be false');
+
+  // 5. Legacy KV 502 record with old boolean false is automatically normalized to null on read
+  const legacyKv = createMemoryKV();
+  await legacyKv.put(
+    KV_KEYS.PULSE_LATEST,
+    JSON.stringify({
+      ...snap502,
+      malformed_400_bug_present: false,
+      docs_slash_404_present: false,
+    }),
+  );
+  const legacyWorker = createWorkerHandler();
+  const legacyOv = (
+    await (await legacyWorker.fetch(new Request('https://pulse.test/api/overview'), { SHUTTERPULSE_KV: legacyKv })).json()
+  ).data;
+  assert.equal(legacyOv.pulse.malformed_400_bug_present, null);
+  assert.equal(legacyOv.pulse.docs_slash_404_present, null);
+  assert.equal(legacyOv.known_bugs.find((b) => b.id === 'B2').live_detected, null);
+  assert.equal(legacyOv.known_bugs.find((b) => b.id === 'B4').live_detected, null);
+});
+
+test('14-day cumulative daily rollup (sla:daily:14d) tracks rolling 14 UTC days, backfills empty KV, and survives ring buffer truncation', async () => {
+  const kv = createMemoryKV();
+  const worker = createWorkerHandler({ nowMs: () => Date.parse('2026-12-20T12:00:00.000Z') });
+  const env = { SHUTTERPULSE_KV: kv, CANARY_INGEST_SECRET: 'tok' };
+
+  // Write pulses across 16 consecutive UTC days (2026-12-05 .. 2026-12-20)
+  for (let d = 0; d < 16; d++) {
+    const dayStr = String(5 + d).padStart(2, '0');
+    const isOutageDay = d === 15; // Dec 20 has 502 inconclusive
+    await savePulseSnapshot(kv, {
+      timestamp: `2026-12-${dayStr}T10:00:00.000Z`,
+      overall_status: isOutageDay ? 'outage' : 'operational',
+      chiado_eon: isOutageDay ? null : 16,
+      probes: [
+        {
+          id: 'chiado_get_data',
+          label: 'Chiado Encryption Data',
+          network: 'chiado',
+          url: 'https://shutter-api.chiado.staging.shutter.network/api/time/get_data_for_encryption',
+          status_code: isOutageDay ? 502 : 200,
+          latency_ms: 200 + d * 10,
+          ok: !isOutageDay,
+        },
+        {
+          id: 'chiado_event_compile_b2_check',
+          label: 'B2',
+          network: 'chiado',
+          url: 'https://shutter-api.chiado.staging.shutter.network/api/event/compile_trigger_definition',
+          status_code: isOutageDay ? 502 : 400,
+          latency_ms: 150,
+          ok: false,
+        },
+      ],
+      malformed_400_bug_present: isOutageDay ? null : true,
+      docs_slash_404_present: isOutageDay ? null : true,
+      signer_balances: {
+        chiado: {
+          network: 'chiado',
+          address: '0xd150bbf86C686de1a25820A94c2C2397e0bC54ab',
+          balance_xdai: Number((3.75 - d * 0.01).toFixed(4)),
+          estimated_registrations_left: 79000,
+          alert_level: 'healthy',
+          rpc_latency_ms: 80,
+          block_number: 24380000 + d,
+          checked_at: `2026-12-${dayStr}T10:00:00.000Z`,
+        },
+        mainnet: {
+          network: 'mainnet',
+          address: '0x228DefCF37Da29475F0EE2B9E4dfAeDc3b0746bc',
+          balance_xdai: Number((2.97 - d * 0.005).toFixed(4)),
+          estimated_registrations_left: 63000,
+          alert_level: 'healthy',
+          rpc_latency_ms: 95,
+          block_number: 49690000 + d,
+          checked_at: `2026-12-${dayStr}T10:00:00.000Z`,
+        },
+      },
+    });
+  }
+
+  // Post 1 passing canary and 1 stalled canary via /api/canary/report alias on Dec 20
+  const rep1 = await worker.fetch(
+    new Request('https://pulse.test/api/canary/report', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+      body: JSON.stringify(
+        makeCanaryPayload({ run_id: 'rep-pass-1', timestamp: '2026-12-20T08:00:00.000Z', pass: true }),
+      ),
+    }),
+    env,
+  );
+  assert.equal(rep1.status, 201);
+
+  const rep2 = await worker.fetch(
+    new Request('https://pulse.test/api/canary/report', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+      body: JSON.stringify(
+        makeCanaryPayload({
+          run_id: 'rep-stall-2',
+          timestamp: '2026-12-20T09:00:00.000Z',
+          pass: false,
+          failed_stage: 'poll_decryption_key',
+          key_release_delay_ms: null,
+          plaintext_match: false,
+        }),
+      ),
+    }),
+    env,
+  );
+  assert.equal(rep2.status, 201);
+
+  const exportRes = await worker.fetch(new Request('https://pulse.test/api/export/sla?format=json'), env);
+  assert.equal(exportRes.status, 200);
+  const exported = await exportRes.json();
+  assert.equal(exported.schemaVersion, 'shutterpulse-sla-v1');
+  assert.equal(exported.dailyRollup.length, MAX_DAILY_ROLLUP_DAYS);
+  assert.equal(exported.dailyRollup[0].date, '2026-12-07');
+  assert.equal(exported.dailyRollup[13].date, '2026-12-20');
+
+  const dec20 = exported.dailyRollup[13];
+  assert.equal(dec20.pulseSamples, 1);
+  assert.equal(dec20.chiadoHealthySamples, 0);
+  assert.equal(dec20.chiado5xxSamples, 1);
+  assert.equal(dec20.mainnetHealthySamples, 1);
+  assert.equal(dec20.canaryRuns, 2);
+  assert.equal(dec20.canaryDecryptedRuns, 1);
+  assert.equal(dec20.canaryStalledRuns, 1);
+  assert.equal(dec20.avgChiadoLatencyMs, 350);
+  assert.equal(dec20.chiadoSignerMinXdai, 3.6);
+  assert.equal(dec20.mainnetSignerMinXdai, 2.895);
+  assert.equal(dec20.b2ConfirmedCount, 0);
+  assert.equal(dec20.b2InconclusiveCount, 1);
+
+  const dec19 = exported.dailyRollup[12];
+  assert.equal(dec19.b2ConfirmedCount, 1);
+  assert.equal(dec19.b2InconclusiveCount, 0);
+
+  // Backfill test: delete sla:daily:14d key and confirm export seamlessly backfills from history
+  await kv.delete(KV_KEYS.SLA_DAILY_14D);
+  const backfilled = await (
+    await worker.fetch(new Request('https://pulse.test/api/export/sla?format=json'), env)
+  ).json();
+  assert.equal(backfilled.dailyRollup.length, MAX_DAILY_ROLLUP_DAYS);
+  assert.equal(backfilled.dailyRollup[13].canaryRuns, 2);
+  assert.equal(backfilled.dailyRollup[13].b2InconclusiveCount, 1);
+});
+
+test('GET /api/export/sla supports JSON & RFC 4180 CSV with strict private-IP redaction and CSV formula-injection neutralization', async () => {
+  const kv = createMemoryKV();
+  const worker = createWorkerHandler({ nowMs: () => Date.parse('2026-12-09T12:00:00.000Z') });
+  const env = { SHUTTERPULSE_KV: kv, CANARY_INGEST_SECRET: 'tok' };
+
+  await savePulseSnapshot(kv, {
+    timestamp: '2026-12-09T06:00:00.000Z',
+    overall_status: 'operational',
+    chiado_eon: 16,
+    probes: [
+      {
+        id: 'chiado_get_data',
+        label: 'Chiado Encryption Data',
+        network: 'chiado',
+        url: 'https://shutter-api.chiado.staging.shutter.network/api/time/get_data_for_encryption',
+        status_code: 200,
+        latency_ms: 210,
+        ok: true,
+      },
+      {
+        id: 'chiado_event_compile_b2_check',
+        label: 'B2',
+        network: 'chiado',
+        url: 'https://shutter-api.chiado.staging.shutter.network/api/event/compile_trigger_definition',
+        status_code: 400,
+        latency_ms: 140,
+        ok: false,
+      },
+    ],
+    malformed_400_bug_present: true,
+    docs_slash_404_present: true,
+    signer_balances: {
+      chiado: {
+        network: 'chiado',
+        address: '0xd150bbf86C686de1a25820A94c2C2397e0bC54ab',
+        balance_xdai: 3.726082,
+        estimated_registrations_left: 79515,
+        alert_level: 'healthy',
+        rpc_latency_ms: 102,
+        block_number: 24382455,
+        checked_at: '2026-12-09T06:00:00.000Z',
+      },
+      mainnet: {
+        network: 'mainnet',
+        address: '0x228DefCF37Da29475F0EE2B9E4dfAeDc3b0746bc',
+        balance_xdai: 2.966885,
+        estimated_registrations_left: 63313,
+        alert_level: 'healthy',
+        rpc_latency_ms: 273,
+        block_number: 49695109,
+        checked_at: '2026-12-09T06:00:00.000Z',
+      },
+    },
+  });
+
+  // Ingest canary with CSV formula injection & private IP leak attempts
+  await worker.fetch(
+    new Request('https://pulse.test/api/canary/ingest', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+      body: JSON.stringify(
+        makeCanaryPayload({
+          run_id: '=CMD|"/C calc"!A0',
+          timestamp: '2026-12-09T06:15:00.000Z',
+          pass: false,
+          failed_stage: 'poll_decryption_key',
+          key_release_delay_ms: null,
+          plaintext_match: false,
+          sanitized_error:
+            '+HYPERLINK("http://evil.test","click") dial tcp 10.42.9.17:3000 peer 192.168.1.50:8545',
+        }),
+      ),
+    }),
+    env,
+  );
+
+  // 1. Default JSON export
+  const jsonRes = await worker.fetch(new Request('https://pulse.test/api/export/sla'), env);
+  assert.equal(jsonRes.status, 200);
+  assert.ok((jsonRes.headers.get('content-type') ?? '').includes('application/json'));
+  assert.ok((jsonRes.headers.get('content-disposition') ?? '').includes('shutterpulse-sla-export.json'));
+  const jsonText = await jsonRes.text();
+  assert.ok(!jsonText.includes('10.42.9.17'), 'JSON export must not leak RFC1918 10.x IP');
+  assert.ok(!jsonText.includes('192.168.1.50'), 'JSON export must not leak RFC1918 192.168.x IP');
+  const jsonBody = JSON.parse(jsonText);
+  assert.equal(jsonBody.schemaVersion, 'shutterpulse-sla-v1');
+  assert.equal(jsonBody.dailyRollup.length, 1);
+  assert.equal(jsonBody.recentPulses.length, 1);
+  assert.equal(jsonBody.recentCanaries.length, 1);
+  assert.equal(jsonBody.currentRunway.mainnet.balance_xdai, 2.966885);
+
+  // 2. RFC 4180 CSV export
+  const csvRes = await worker.fetch(new Request('https://pulse.test/api/export/sla?format=csv'), env);
+  assert.equal(csvRes.status, 200);
+  assert.equal(csvRes.headers.get('content-type'), 'text/csv; charset=utf-8');
+  assert.equal(
+    csvRes.headers.get('content-disposition'),
+    'attachment; filename="shutterpulse-sla-export.csv"',
+  );
+  const csvText = await csvRes.text();
+  assert.ok(csvText.includes('\r\n'), 'RFC 4180 CSV must use CRLF line endings');
+  assert.ok(!csvText.includes('10.42.9.17'), 'CSV export must not leak private IP');
+  assert.ok(!csvText.includes('192.168.1.50'), 'CSV export must not leak private IP');
+  // Verify formula neutralization on both run_id (=CMD...) and diagnostic_note (+HYPERLINK...)
+  assert.ok(csvText.includes(`"'=CMD|""/C calc""!A0"`), 'CSV must neutralize leading = formula');
+  assert.ok(csvText.includes(`"'+HYPERLINK(""http://evil.test"",""click"")`), 'CSV must neutralize leading + formula');
+
+  const lines = csvText.trim().split('\r\n');
+  assert.equal(lines.length, 4); // header + daily_rollup + canary_run + current_runway
+  assert.ok(lines[0].startsWith('schema_version,record_type,date_or_timestamp,'));
+
+  // 3. Invalid format returns 400
+  const badRes = await worker.fetch(new Request('https://pulse.test/api/export/sla?format=xml'), env);
+  assert.equal(badRes.status, 400);
+});
+
+test('Scheduled cron optional GitHub canary dispatch only runs when token secret is configured and canary is stale', async () => {
+  const kv = createMemoryKV();
+  const { fetchImpl, calls } = createMockFetch({
+    handler: async (url) => {
+      if (url.includes('api.github.com/repos/')) {
+        return new Response(null, { status: 204 });
+      }
+      return null;
+    },
+  });
+  let fakeNow = Date.parse('2026-12-09T07:00:00.000Z');
+  const worker = createWorkerHandler({ fetchImpl, nowMs: () => fakeNow });
+
+  // Without secret -> zero GitHub calls
+  await worker.scheduled({ cron: '*/15 * * * *', scheduledTime: fakeNow, noRetry() {} }, { SHUTTERPULSE_KV: kv });
+  assert.equal(calls.filter((c) => c.url.includes('api.github.com')).length, 0);
+
+  // With secret & no canary -> dispatches once
+  const envWithToken = {
+    SHUTTERPULSE_KV: kv,
+    CANARY_INGEST_SECRET: 'tok',
+    GH_CANARY_DISPATCH_TOKEN: 'ghp_test_secret',
+  };
+  await worker.scheduled({ cron: '*/15 * * * *', scheduledTime: fakeNow, noRetry() {} }, envWithToken);
+  assert.equal(calls.filter((c) => c.url.includes('api.github.com')).length, 1);
+
+  // Ingest fresh canary -> next scheduled tick must NOT duplicate dispatch
+  await worker.fetch(
+    new Request('https://pulse.test/api/canary/ingest', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+      body: JSON.stringify(makeCanaryPayload({ run_id: 'fresh-1', timestamp: '2026-12-09T06:50:00.000Z' })),
+    }),
+    envWithToken,
+  );
+  await worker.scheduled({ cron: '*/15 * * * *', scheduledTime: fakeNow, noRetry() {} }, envWithToken);
+  assert.equal(calls.filter((c) => c.url.includes('api.github.com')).length, 1);
 });

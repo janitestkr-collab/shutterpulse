@@ -29,8 +29,8 @@ export interface PulseSnapshot {
   overall_status: ServiceStatus;
   chiado_eon: number | null;
   probes: EndpointProbe[];
-  malformed_400_bug_present: boolean; // detects B2 live
-  docs_slash_404_present: boolean; // detects B4 live
+  malformed_400_bug_present: boolean | null; // detects B2 live (null = inconclusive on 5xx/timeout)
+  docs_slash_404_present: boolean | null; // detects B4 live (null = inconclusive on 5xx/timeout)
   signer_balances: {
     chiado: SignerBalanceSnapshot;
     mainnet: SignerBalanceSnapshot;
@@ -116,11 +116,53 @@ export interface SlaSummary24h {
   canary_pass_rate_24h: number | null;
 }
 
+export interface SlaDailyRollupBucket {
+  date: string; // UTC YYYY-MM-DD
+  pulseSamples: number;
+  chiadoHealthySamples: number;
+  chiado5xxSamples: number;
+  mainnetHealthySamples: number;
+  canaryRuns: number;
+  canaryDecryptedRuns: number;
+  canaryStalledRuns: number;
+  avgChiadoLatencyMs: number | null;
+  chiadoSignerMinXdai: number | null;
+  mainnetSignerMinXdai: number | null;
+  b2ConfirmedCount: number;
+  b2InconclusiveCount: number;
+}
+
+export interface SlaCumulativeSummary {
+  days_tracked: number;
+  from_date: string | null;
+  to_date: string | null;
+  total_pulse_samples: number;
+  chiado_healthy_samples: number;
+  chiado_5xx_samples: number;
+  chiado_uptime_pct: number | null;
+  total_canary_runs: number;
+  canary_decrypted_runs: number;
+  canary_stalled_runs: number;
+  b2_confirmed_count: number;
+  b2_inconclusive_count: number;
+}
+
+export interface SlaExportDataset {
+  schemaVersion: 'shutterpulse-sla-v1';
+  generatedAt: string;
+  service: 'shutterpulse';
+  dailyRollup: SlaDailyRollupBucket[];
+  recentPulses: PulseSnapshot[];
+  recentCanaries: CanaryRunRecord[];
+  currentRunway: PulseSnapshot['signer_balances'] | null;
+}
+
 export interface OverviewResponseData {
   effective_status: ServiceStatus;
   pulse: PulseSnapshot | null;
   canary: CanaryRunRecord | null;
   sla_24h: SlaSummary24h;
+  sla_cumulative?: SlaCumulativeSummary;
   incidents: IncidentRecord[];
   signer_balances: PulseSnapshot['signer_balances'] | null;
   known_bugs: KnownBugRecord[];

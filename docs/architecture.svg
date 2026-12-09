@@ -1,0 +1,295 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1440 860" width="1440" height="860" role="img" aria-labelledby="architecture-title architecture-desc" xmlns="http://www.w3.org/2000/svg" id="architecture-root">
+  <title id="architecture-title">ShutterPulse Zero-Cost Architecture and Blocker Map</title>
+  <desc id="architecture-desc">Two-panel technical diagram showing ShutterPulse's zero-cost hybrid telemetry topology across browser client-side BLS12-381, Cloudflare Worker with KV storage, GitHub Actions E2E canary, Chiado Shutter API, and public Gnosis RPC, alongside empirical resolution proofs for blockers B1 through B5.</desc>
+
+  <defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #architecture-root { color: #0f172a; font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+      #architecture-root .diagram-container { width: 100%;
+    max-width: 1440px;
+    margin: 0 auto;
+    overflow-x: auto; }
+      @media print {
+#architecture-root .diagram-container { overflow-x: visible; }
+}</style>
+    <marker id="architecture-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#475569"/>
+    </marker>
+    <marker id="architecture-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#2563eb"/>
+    </marker>
+    <marker id="architecture-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#059669"/>
+    </marker>
+    <marker id="architecture-arrow-warn" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#d97706"/>
+    </marker>
+  </defs>
+
+  <!-- 1. Clean Light Paper Canvas -->
+  <rect x="0" y="0" width="1440" height="860" fill="#f8fafc"/>
+
+  <!-- 2. Header Band -->
+  <text x="40" y="28" fill="#2563eb" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" letter-spacing="0.16em">SHUTTERPULSE · SYSTEM ARCHITECTURE &amp; CONVERSION AUDIT BLUEPRINT</text>
+  <text x="40" y="60" fill="#0f172a" font-size="28" font-weight="400" font-family="'Instrument Serif', Georgia, serif">Zero-Cost Hybrid Telemetry &amp; Empirical Blocker Resolution (B1–B5)</text>
+
+  <!-- Header Proof Chips (heights 24px, outside node heuristic) -->
+  <rect x="928" y="32" width="108" height="24" rx="4" fill="#ecfdf5" stroke="#059669" stroke-width="1"/>
+  <text x="982" y="47" fill="#047857" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">COST: $0 / MO</text>
+
+  <rect x="1048" y="32" width="160" height="24" rx="4" fill="#eff6ff" stroke="#2563eb" stroke-width="1"/>
+  <text x="1128" y="47" fill="#1d4ed8" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">18/18 SDK VECTORS</text>
+
+  <rect x="1220" y="32" width="180" height="24" rx="4" fill="#fffbeb" stroke="#d97706" stroke-width="1"/>
+  <text x="1310" y="47" fill="#b45309" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">PR #144 · 41/41 TESTS</text>
+
+  <!-- 3. Zone Containers (drawn before arrows and nodes) -->
+  <!-- Panel A Zone: Hybrid Zero-Cost Topology -->
+  <rect x="40" y="84" width="1360" height="432" rx="8" fill="#0f172a" stroke="#cbd5e1" stroke-width="1" fill-opacity="0.025"/>
+  <rect x="56" y="88" width="440" height="14" rx="2" fill="#f8fafc"/>
+  <text x="64" y="98" fill="#475569" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" letter-spacing="0.14em">PANEL A · ZERO-COST HYBRID TELEMETRY &amp; CLIENT-SIDE CRYPTO</text>
+
+  <!-- Panel B Zone: Conversion Blocker Resolution Map -->
+  <rect x="40" y="532" width="1360" height="264" rx="8" fill="#0f172a" stroke="#cbd5e1" stroke-width="1" fill-opacity="0.025"/>
+  <rect x="56" y="536" width="464" height="14" rx="2" fill="#f8fafc"/>
+  <text x="64" y="546" fill="#475569" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" letter-spacing="0.14em">PANEL B · EMPIRICAL CONVERSION BLOCKER RESOLUTION MAP (B1–B5)</text>
+
+  <!-- 4. Connectors (all strictly orthogonal, r=8 elbows, zero crossings, drawn before nodes) -->
+  <!-- C1: Browser Workbench (404, 180) -> Cloudflare Worker (532, 180) -->
+  <line x1="404" y1="180" x2="532" y2="180" stroke="#2563eb" stroke-width="1.4" marker-end="url(#architecture-arrow-link)"/>
+
+  <!-- C2: Cloudflare Worker (532, 224) -> Browser Workbench (404, 224) return -->
+  <line x1="532" y1="224" x2="404" y2="224" stroke="#475569" stroke-width="1.1" stroke-dasharray="5,4" marker-end="url(#architecture-arrow)"/>
+
+  <!-- C3: GitHub Actions Canary (404, 360) -> Cloudflare Worker (532, 280) signed ingest -->
+  <path d="M 404,360 H 420 Q 428,360 428,352 V 288 Q 428,280 436,280 H 532" fill="none" stroke="#059669" stroke-width="1.4" marker-end="url(#architecture-arrow-accent)"/>
+
+  <!-- C4: Cloudflare Worker (692, 312) -> SHUTTERPULSE_KV (692, 360) KV writes -->
+  <line x1="692" y1="312" x2="692" y2="360" stroke="#475569" stroke-width="1.3" marker-end="url(#architecture-arrow)"/>
+
+  <!-- C5: SHUTTERPULSE_KV (748, 360) -> Cloudflare Worker (748, 312) KV reads -->
+  <line x1="748" y1="360" x2="748" y2="312" stroke="#475569" stroke-width="1.1" stroke-dasharray="5,4" marker-end="url(#architecture-arrow)"/>
+
+  <!-- C6: Cloudflare Worker (908, 180) -> Public RPC (1036, 180) RPC-only balance poll -->
+  <line x1="908" y1="180" x2="1036" y2="180" stroke="#059669" stroke-width="1.4" marker-end="url(#architecture-arrow-accent)"/>
+
+  <!-- C7: Cloudflare Worker (908, 280) -> Chiado Shutter API (1036, 360) 15m health + B2/B4 probes -->
+  <path d="M 908,280 H 920 Q 928,280 928,288 V 352 Q 928,360 936,360 H 1036" fill="none" stroke="#2563eb" stroke-width="1.4" marker-end="url(#architecture-arrow-link)"/>
+
+  <!-- C8: GitHub Actions Canary (236, 464) -> Chiado Shutter API (1208, 464) 30m real BLS12-381 E2E -->
+  <path d="M 236,464 V 488 Q 236,496 244,496 H 1200 Q 1208,496 1208,488 V 464" fill="none" stroke="#d97706" stroke-width="1.4" marker-end="url(#architecture-arrow-warn)"/>
+
+  <!-- 5. Connector Label Masks & Text (all in open canvas, >=8px from strokes, clear of nodes) -->
+  <!-- L1 for C1 (y=180): mask y=158..172 (8px gap above 180), x=424..512 -->
+  <rect x="424" y="158" width="88" height="14" rx="2" fill="#f8fafc"/>
+  <text x="468" y="168" fill="#1d4ed8" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">GET /API/*</text>
+
+  <!-- L2 for C2 (y=224): mask y=232..246 (8px gap below 224), x=424..512 -->
+  <rect x="424" y="232" width="88" height="14" rx="2" fill="#f8fafc"/>
+  <text x="468" y="242" fill="#475569" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">SPA + JSON</text>
+
+  <!-- L3 for C3 (y=280 horizontal run 436..532): mask y=258..272 (8px gap above 280), x=436..524 -->
+  <rect x="436" y="258" width="88" height="14" rx="2" fill="#f8fafc"/>
+  <text x="480" y="268" fill="#047857" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">SIGNED INGEST</text>
+
+  <!-- L4 for C4 (x=692 vertical run 312..360): mask x=588..684 (8px left of 692), y=328..342 -->
+  <rect x="588" y="328" width="96" height="14" rx="2" fill="#f8fafc"/>
+  <text x="636" y="338" fill="#475569" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">PUT &lt;=308/DAY</text>
+
+  <!-- L5 for C5 (x=748 vertical run 312..360): mask x=756..844 (8px right of 748), y=328..342 -->
+  <rect x="756" y="328" width="88" height="14" rx="2" fill="#f8fafc"/>
+  <text x="800" y="338" fill="#475569" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">GET CACHE</text>
+
+  <!-- L6 for C6 (y=180): mask y=158..172 (8px gap above 180), x=924..1020 -->
+  <rect x="924" y="158" width="96" height="14" rx="2" fill="#f8fafc"/>
+  <text x="972" y="168" fill="#047857" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">RPC-ONLY POLL</text>
+
+  <!-- L7 for C7 (y=360 horizontal run 936..1036): mask y=338..352 (8px gap above 360), x=936..1028 -->
+  <rect x="936" y="338" width="92" height="14" rx="2" fill="#f8fafc"/>
+  <text x="982" y="348" fill="#1d4ed8" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">15M PROBES</text>
+
+  <!-- L8 for C8 (y=496 bottom bus, below nodes at y=464): mask y=474..488 (8px above 496, 10px below 464), x=664..776 -->
+  <rect x="664" y="474" width="112" height="14" rx="2" fill="#f8fafc"/>
+  <text x="720" y="484" fill="#b45309" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">30M REAL E2E</text>
+
+  <!-- 6. Panel A Nodes (opaque paper mask + styled box, 4px grid) -->
+  <!-- Node 1: Browser Workbench (Focal Cobalt) -->
+  <rect x="64" y="120" width="340" height="148" rx="6" fill="#f8fafc"/>
+  <rect x="64" y="120" width="340" height="148" rx="6" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <rect x="80" y="132" width="136" height="18" rx="2" fill="#ffffff" stroke="#93c5fd" stroke-width="0.8"/>
+  <text x="148" y="144" fill="#1d4ed8" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">CLIENT · ZERO-TRUST</text>
+  <text x="80" y="176" fill="#0f172a" font-size="14" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">Browser Workbench (React 19 + Vite)</text>
+  <line x1="80" y1="188" x2="388" y2="188" stroke="#bfdbfe" stroke-width="1"/>
+  <text x="80" y="208" fill="#1e293b" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">@shutterpulse/crypto · 31.88 KB gzip JS</text>
+  <text x="80" y="226" fill="#334155" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">18/18 SDK vectors PASS · 0 WASM (~13–35ms)</text>
+  <text x="80" y="244" fill="#475569" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">Encrypt/decrypt locally; zero server trust</text>
+
+  <!-- Node 2: GitHub Actions Real BLS12-381 Canary -->
+  <rect x="64" y="316" width="340" height="148" rx="6" fill="#f8fafc"/>
+  <rect x="64" y="316" width="340" height="148" rx="6" fill="#ffffff" stroke="#059669" stroke-width="1.3"/>
+  <rect x="80" y="328" width="144" height="18" rx="2" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="0.8"/>
+  <text x="152" y="340" fill="#047857" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">CRON · 13,43 * * * *</text>
+  <text x="80" y="372" fill="#0f172a" font-size="14" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">GitHub Actions BLS12-381 Canary</text>
+  <line x1="80" y1="384" x2="388" y2="384" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="80" y="404" fill="#1e293b" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">$0 public repo · unlimited runner minutes</text>
+  <text x="80" y="422" fill="#334155" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">register -&gt; encrypt -&gt; poll -&gt; decrypt E2E</text>
+  <text x="80" y="440" fill="#475569" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">Strict RFC1918 &amp; dial-tcp IP sanitization</text>
+
+  <!-- Node 3: Cloudflare Worker (Focal Edge Control Plane) -->
+  <rect x="532" y="120" width="376" height="192" rx="6" fill="#f8fafc"/>
+  <rect x="532" y="120" width="376" height="192" rx="6" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/>
+  <rect x="548" y="132" width="152" height="18" rx="2" fill="#eff6ff" stroke="#93c5fd" stroke-width="0.8"/>
+  <text x="624" y="144" fill="#1d4ed8" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">CF WORKER · &lt;2MS CPU</text>
+  <text x="548" y="176" fill="#0f172a" font-size="14" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">Cloudflare Worker Edge API (apps/worker)</text>
+  <line x1="548" y1="188" x2="892" y2="188" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="548" y="208" fill="#1e293b" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">13.75 KB gzip (41.37 KB raw) · 0 BLS imports</text>
+  <text x="548" y="226" fill="#334155" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">*/15 Cron (96/d): health, B2/B4, RPC balance</text>
+  <text x="548" y="244" fill="#334155" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">API: /overview · /history · /incidents</text>
+  <text x="548" y="262" fill="#475569" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">POST /api/canary/ingest (bearer secret auth)</text>
+  <text x="548" y="280" fill="#047857" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace">Quota Guard: 0 Mainnet Shutter API calls</text>
+
+  <!-- Node 4: SHUTTERPULSE_KV Store -->
+  <rect x="532" y="360" width="376" height="104" rx="6" fill="#f8fafc"/>
+  <rect x="532" y="360" width="376" height="104" rx="6" fill="#f1f5f9" stroke="#64748b" stroke-width="1.2"/>
+  <rect x="548" y="370" width="168" height="18" rx="2" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.8"/>
+  <text x="632" y="382" fill="#334155" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">KV STORE · &lt;=308 W/DAY</text>
+  <text x="548" y="408" fill="#0f172a" font-size="14" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">SHUTTERPULSE_KV Ring Buffers</text>
+  <line x1="548" y1="416" x2="892" y2="416" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="548" y="434" fill="#334155" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">pulse:history:24h (96) · canary:48 · log (50)</text>
+  <text x="548" y="450" fill="#475569" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">69.2% free-tier headroom (1,000 writes/day)</text>
+
+  <!-- Node 5: Public Gnosis & Chiado JSON-RPC (Col 3 Top) -->
+  <rect x="1036" y="120" width="340" height="148" rx="6" fill="#f8fafc"/>
+  <rect x="1036" y="120" width="340" height="148" rx="6" fill="#ffffff" stroke="#059669" stroke-width="1.3"/>
+  <rect x="1052" y="132" width="160" height="18" rx="2" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="0.8"/>
+  <text x="1132" y="144" fill="#047857" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">RPC-ONLY · 0 API QUOTA</text>
+  <text x="1052" y="176" fill="#0f172a" font-size="14" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">Gnosis Mainnet &amp; Chiado RPC</text>
+  <line x1="1052" y1="188" x2="1360" y2="188" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="1052" y="208" fill="#1e293b" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">eth_getBalance + gasPrice (1 Gwei floor)</text>
+  <text x="1052" y="226" fill="#047857" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">Chiado 0xd150: 3.7261 xDAI (~79.5K regs)</text>
+  <text x="1052" y="244" fill="#047857" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">Mainnet 0x228D: 2.9669 xDAI (~63.3K regs)</text>
+
+  <!-- Node 6: Chiado Staging Shutter API (Col 3 Bottom) -->
+  <rect x="1036" y="316" width="340" height="148" rx="6" fill="#f8fafc"/>
+  <rect x="1036" y="316" width="340" height="148" rx="6" fill="#ffffff" stroke="#d97706" stroke-width="1.3"/>
+  <rect x="1052" y="328" width="144" height="18" rx="2" fill="#fffbeb" stroke="#fcd34d" stroke-width="0.8"/>
+  <text x="1124" y="340" fill="#b45309" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">STAGING · EON-16</text>
+  <text x="1052" y="372" fill="#0f172a" font-size="14" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">Chiado Staging Shutter API</text>
+  <line x1="1052" y1="384" x2="1360" y2="384" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="1052" y="404" fill="#1e293b" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">/api/time/* · /event/compile_trigger_def*</text>
+  <text x="1052" y="422" fill="#334155" font-size="10" font-family="'Geist Mono', ui-monospace, Consolas, monospace">24h SLA: 94.83% (58 probes; 3x 502 bursts)</text>
+  <text x="1052" y="440" fill="#b91c1c" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace">Live: B1 key stall · B2 3x JSON · B4 404</text>
+
+  <!-- 7. Panel B Cards: B1-B5 Empirical Blocker Resolution Map (5x 256w, 12px gap, 4px grid) -->
+  <!-- Card B1: x=56..312 -->
+  <rect x="56" y="564" width="256" height="216" rx="6" fill="#f8fafc"/>
+  <rect x="56" y="564" width="256" height="216" rx="6" fill="#ffffff" stroke="#dc2626" stroke-width="1.3"/>
+  <rect x="72" y="576" width="32" height="18" rx="2" fill="#dc2626"/>
+  <text x="88" y="588" fill="#ffffff" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle">B1</text>
+  <rect x="112" y="576" width="112" height="18" rx="2" fill="#fef2f2" stroke="#fca5a5" stroke-width="0.8"/>
+  <text x="168" y="588" fill="#b91c1c" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">ACTIVE STALL</text>
+  <text x="72" y="618" fill="#0f172a" font-size="13" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">Chiado Eon-16 Key Stall</text>
+  <line x1="72" y1="628" x2="296" y2="628" stroke="#fee2e2" stroke-width="1"/>
+  <text x="72" y="646" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">FINDING (LIVE CAUGHT)</text>
+  <text x="72" y="662" fill="#1e293b" font-size="10" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">Tx confirms; key stays 404 past unlock</text>
+  <text x="72" y="678" fill="#1e293b" font-size="10" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">with 500/502 refusals (repro #69)</text>
+  <line x1="72" y1="692" x2="296" y2="692" stroke="#f1f5f9" stroke-width="1"/>
+  <text x="72" y="710" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">ACTION &amp; PROOF</text>
+  <text x="72" y="726" fill="#0f172a" font-size="10" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">30m E2E Canary + IP Redaction</text>
+  <text x="72" y="746" fill="#b91c1c" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">tx 0xf1608efb · 0xcb061cee</text>
+  <text x="72" y="762" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">polls=22 · 5xx=1..3 · 0 IP leaks</text>
+
+  <!-- Card B2: x=324..580 -->
+  <rect x="324" y="564" width="256" height="216" rx="6" fill="#f8fafc"/>
+  <rect x="324" y="564" width="256" height="216" rx="6" fill="#ffffff" stroke="#d97706" stroke-width="1.3"/>
+  <rect x="340" y="576" width="32" height="18" rx="2" fill="#d97706"/>
+  <text x="356" y="588" fill="#ffffff" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle">B2</text>
+  <rect x="380" y="576" width="112" height="18" rx="2" fill="#fffbeb" stroke="#fcd34d" stroke-width="0.8"/>
+  <text x="436" y="588" fill="#b45309" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">PR #144 OPEN</text>
+  <text x="340" y="618" fill="#0f172a" font-size="13" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">Multi-JSON 400 Crash</text>
+  <line x1="340" y1="628" x2="564" y2="628" stroke="#fef3c7" stroke-width="1"/>
+  <text x="340" y="646" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">FINDING (LIVE CAUGHT)</text>
+  <text x="340" y="662" fill="#1e293b" font-size="10" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">Invalid compile emits 2–3x concat</text>
+  <text x="340" y="678" fill="#1e293b" font-size="10" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">JSON, crashing strict JSON.parse()</text>
+  <line x1="340" y1="692" x2="564" y2="692" stroke="#f1f5f9" stroke-width="1"/>
+  <text x="340" y="710" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">ACTION &amp; PROOF</text>
+  <text x="340" y="726" fill="#0f172a" font-size="10" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">Upstream Go Fix + Safe Parser</text>
+  <text x="340" y="746" fill="#b45309" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">shutter-api#144 (+227/-12)</text>
+  <text x="340" y="762" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">go test · go vet · go build PASS</text>
+
+  <!-- Card B3: x=592..848 -->
+  <rect x="592" y="564" width="256" height="216" rx="6" fill="#f8fafc"/>
+  <rect x="592" y="564" width="256" height="216" rx="6" fill="#ffffff" stroke="#d97706" stroke-width="1.3"/>
+  <rect x="608" y="576" width="32" height="18" rx="2" fill="#d97706"/>
+  <text x="624" y="588" fill="#ffffff" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle">B3</text>
+  <rect x="648" y="576" width="112" height="18" rx="2" fill="#fffbeb" stroke="#fcd34d" stroke-width="0.8"/>
+  <text x="704" y="588" fill="#b45309" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">PR #144 OPEN</text>
+  <text x="608" y="618" fill="#0f172a" font-size="13" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">Broken README cURL</text>
+  <line x1="608" y1="628" x2="832" y2="628" stroke="#fef3c7" stroke-width="1"/>
+  <text x="608" y="646" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">FINDING (L177 &amp; L187)</text>
+  <text x="608" y="662" fill="#1e293b" font-size="10" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">Invalid Solidity param order &amp; int</text>
+  <text x="608" y="678" fill="#1e293b" font-size="10" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">&quot;number&quot;: 25433 trigger B2 crash</text>
+  <line x1="608" y1="692" x2="832" y2="692" stroke="#f1f5f9" stroke-width="1"/>
+  <text x="608" y="710" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">ACTION &amp; PROOF</text>
+  <text x="608" y="726" fill="#0f172a" font-size="10" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">PR #144 + Event Studio Linter</text>
+  <text x="608" y="746" fill="#b45309" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">0 line overlap vs PR #143</text>
+  <text x="608" y="762" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">Fixed cURL -&gt; HTTP 200 RLP hex</text>
+
+  <!-- Card B4: x=860..1116 -->
+  <rect x="860" y="564" width="256" height="216" rx="6" fill="#f8fafc"/>
+  <rect x="860" y="564" width="256" height="216" rx="6" fill="#ffffff" stroke="#2563eb" stroke-width="1.3"/>
+  <rect x="876" y="576" width="32" height="18" rx="2" fill="#2563eb"/>
+  <text x="892" y="588" fill="#ffffff" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle">B4</text>
+  <rect x="916" y="576" width="112" height="18" rx="2" fill="#eff6ff" stroke="#93c5fd" stroke-width="0.8"/>
+  <text x="972" y="588" fill="#1d4ed8" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">15M TRACKED</text>
+  <text x="876" y="618" fill="#0f172a" font-size="13" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">Swagger /docs/ 404</text>
+  <line x1="876" y1="628" x2="1100" y2="628" stroke="#dbeafe" stroke-width="1"/>
+  <text x="876" y="646" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">FINDING (LIVE PROBED)</text>
+  <text x="876" y="662" fill="#1e293b" font-size="10" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">GET /docs 301-redirects to /docs/</text>
+  <text x="876" y="678" fill="#1e293b" font-size="10" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">which returns 404 (not index.html)</text>
+  <line x1="876" y1="692" x2="1100" y2="692" stroke="#f1f5f9" stroke-width="1"/>
+  <text x="876" y="710" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">ACTION &amp; PROOF</text>
+  <text x="876" y="726" fill="#0f172a" font-size="10" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">Continuous Endpoint Probe</text>
+  <text x="876" y="746" fill="#1d4ed8" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">/docs/ 404 vs /index.html 200</text>
+  <text x="876" y="762" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">Tracked 96x/day in SLA matrix</text>
+
+  <!-- Card B5: x=1128..1384 -->
+  <rect x="1128" y="564" width="256" height="216" rx="6" fill="#f8fafc"/>
+  <rect x="1128" y="564" width="256" height="216" rx="6" fill="#ffffff" stroke="#059669" stroke-width="1.3"/>
+  <rect x="1144" y="576" width="32" height="18" rx="2" fill="#059669"/>
+  <text x="1160" y="588" fill="#ffffff" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle">B5</text>
+  <rect x="1184" y="576" width="112" height="18" rx="2" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="0.8"/>
+  <text x="1240" y="588" fill="#047857" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">MITIGATED</text>
+  <text x="1144" y="618" fill="#0f172a" font-size="13" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">SDK 1.1MB WASM Crash</text>
+  <line x1="1144" y1="628" x2="1368" y2="628" stroke="#d1fae5" stroke-width="1"/>
+  <text x="1144" y="646" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">FINDING (v0.0.2 SDK)</text>
+  <text x="1144" y="662" fill="#1e293b" font-size="10" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">Throws platform not supported in</text>
+  <text x="1144" y="678" fill="#1e293b" font-size="10" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">Edge/Workers; 1,107 KB WASM</text>
+  <line x1="1144" y1="692" x2="1368" y2="692" stroke="#f1f5f9" stroke-width="1"/>
+  <text x="1144" y="710" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">ACTION &amp; PROOF</text>
+  <text x="1144" y="726" fill="#0f172a" font-size="10" font-weight="600" font-family="'Geist', -apple-system, 'Segoe UI', sans-serif">@shutterpulse/crypto Pure JS</text>
+  <text x="1144" y="746" fill="#047857" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">31.88 KB gzip · 18/18 vectors</text>
+  <text x="1144" y="762" fill="#475569" font-size="9" font-family="'Geist Mono', ui-monospace, Consolas, monospace">Chiado tx 0x33073c89 verified</text>
+
+  <!-- 8. Bottom Legend Strip -->
+  <line x1="40" y1="812" x2="1400" y2="812" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="40" y="836" fill="#475569" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Consolas, monospace" letter-spacing="0.14em">LEGEND</text>
+
+  <line x1="100" y1="833" x2="122" y2="833" stroke="#2563eb" stroke-width="1.6"/>
+  <text x="128" y="836" fill="#334155" font-size="8.5" font-family="'Geist Mono', ui-monospace, Consolas, monospace">HTTP / API Probe</text>
+
+  <line x1="236" y1="833" x2="258" y2="833" stroke="#059669" stroke-width="1.6"/>
+  <text x="264" y="836" fill="#334155" font-size="8.5" font-family="'Geist Mono', ui-monospace, Consolas, monospace">Signed Ingest / RPC</text>
+
+  <line x1="392" y1="833" x2="414" y2="833" stroke="#d97706" stroke-width="1.6"/>
+  <text x="420" y="836" fill="#334155" font-size="8.5" font-family="'Geist Mono', ui-monospace, Consolas, monospace">Real BLS12-381 Canary</text>
+
+  <line x1="556" y1="833" x2="578" y2="833" stroke="#475569" stroke-width="1.3" stroke-dasharray="4,3"/>
+  <text x="584" y="836" fill="#334155" font-size="8.5" font-family="'Geist Mono', ui-monospace, Consolas, monospace">Cache / Return</text>
+
+  <rect x="684" y="827" width="10" height="10" rx="2" fill="#dc2626"/>
+  <text x="700" y="836" fill="#334155" font-size="8.5" font-family="'Geist Mono', ui-monospace, Consolas, monospace">Active Stall</text>
+
+  <text x="1400" y="836" fill="#475569" font-size="8.5" font-family="'Geist Mono', ui-monospace, Consolas, monospace" text-anchor="end">Live Verified 2026-12-09 06:00 UTC · MIT · shutterpulse.quiet-ledger-27a12e8884b5.workers.dev</text>
+</svg>
