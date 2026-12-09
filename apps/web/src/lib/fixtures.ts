@@ -42,8 +42,7 @@ export const EVENT_STUDIO_PRESETS: readonly EventStudioPreset[] = [
     label: 'Broken Official README Example',
     badge: 'Catches B2 + B3',
     badgeTone: 'danger',
-    description:
-      'Exact payload from shutter-api/README.md lines 177 & 187. Contains reversed Solidity parameter order ("indexed from address") and literal integer "number": 25433 — triggers HTTP 400 + corrupted multi-JSON on live Shutter API.',
+    description: 'shutter-api README L177/187 — triggers B2 & B3.',
     rawJson: JSON.stringify(
       {
         contract: '0x3465a347342B72BCf800aBf814324ba4a803c32b',
@@ -70,8 +69,7 @@ export const EVENT_STUDIO_PRESETS: readonly EventStudioPreset[] = [
     label: 'Valid ERC-20 Transfer Threshold',
     badge: 'Compile-Ready',
     badgeTone: 'success',
-    description:
-      'Canonical Solidity signature with type before indexed modifier and decimal string "25433" for non-indexed uint256 threshold comparison.',
+    description: 'Canonical signature + string uint256 — compiles cleanly.',
     rawJson: JSON.stringify(
       {
         contract: '0x3465a347342B72BCf800aBf814324ba4a803c32b',
@@ -98,8 +96,7 @@ export const EVENT_STUDIO_PRESETS: readonly EventStudioPreset[] = [
     label: 'Unsupported Array / Tuple Trap',
     badge: 'Keyper Guard',
     badgeTone: 'warning',
-    description:
-      'Demonstrates proactive client-side rejection of array and inline tuple/struct event parameters before submission (known Shutter keyper limitation).',
+    description: 'Flags unsupported array/tuple params before API call.',
     rawJson: JSON.stringify(
       {
         contract: '0x3465a347342B72BCf800aBf814324ba4a803c32b',
@@ -301,7 +298,7 @@ export function buildEmpiricalFallbackData(): {
       opened_at: canaryHistory[1]!.timestamp,
       resolved_at: null,
       summary:
-        'Fresh Chiado Eon-16 registrations confirm on-chain (~808–891 ms), but GET /api/time/get_decryption_key remains HTTP 404 >120s past decryptionTimestamp with intermittent HTTP 500 fallback keyper refusals (internal endpoint redacted) and HTTP 502 responses.',
+        'Chiado Eon-16 registrations confirm (~850 ms), but key release stalls HTTP 404 >120s with intermittent 500/502s.',
       evidence: {
         tx_hash: latestCanary.tx_hash ?? undefined,
         identity: latestCanary.identity ?? undefined,
@@ -317,7 +314,7 @@ export function buildEmpiricalFallbackData(): {
       opened_at: new Date(baseMs - 240 * 60 * 1000).toISOString(),
       resolved_at: null,
       summary:
-        'GET /docs 301-redirects to /docs/, which returns HTTP 404 instead of serving Swagger UI at /docs/index.html.',
+        'GET /docs redirects to /docs/ (HTTP 404) instead of /docs/index.html.',
       evidence: { status_code: 404 },
     },
   ];

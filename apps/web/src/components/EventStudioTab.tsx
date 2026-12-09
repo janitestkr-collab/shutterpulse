@@ -178,7 +178,7 @@ const { trigger_definition } = JSON.parse(rawText) as { trigger_definition: stri
               Event-Trigger Preflight Studio &amp; Live Chiado Compiler
             </h1>
             <p className="section-desc">
-              Deterministic Solidity <code className="mono">eventSig</code> + predicate linter catching Shutter API README pitfalls (B3), unsupported keyper arrays/tuples, and safely isolating Shutter API&rsquo;s concatenated multi-JSON HTTP 400 bug (B2).
+              Deterministic Solidity trigger linter &amp; auto-fixer catching B2 multi-JSON 400s and B3 README bugs.
             </p>
           </div>
           <div className="btn-row">
@@ -190,7 +190,7 @@ const { trigger_definition } = JSON.parse(rawText) as { trigger_definition: stri
 
       {/* 3 Instant Presets */}
       <section className="panel" aria-labelledby="presets-heading">
-        <div className="panel-header" style={{ marginBottom: '12px' }}>
+        <div className="panel-header" style={{ marginBottom: '10px' }}>
           <h2 id="presets-heading" className="panel-title">
             Instant Diagnostic Presets
           </h2>
@@ -249,17 +249,14 @@ const { trigger_definition } = JSON.parse(rawText) as { trigger_definition: stri
           <div className="panel-header">
             <div>
               <h2 className="panel-title">Trigger Compile Request Payload</h2>
-              <p className="panel-subtitle">
-                Edit raw JSON directly to test parameter order, <code className="mono">number</code> string typing, operators (<code className="mono">lt/lte/eq/gte/gt</code>), and <code className="mono">0x</code> hex topics.
-              </p>
+              <p className="panel-subtitle">Live keystroke validation</p>
             </div>
           </div>
 
-          <div className="view-stack" style={{ gap: '14px' }}>
+          <div className="view-stack" style={{ gap: '12px' }}>
             <div className="field">
               <label htmlFor="event-json-editor" className="field-label">
                 <span>POST /api/event/compile_trigger_definition body</span>
-                <span className="field-hint">Live deterministic lint on keystroke</span>
               </label>
               <textarea
                 id="event-json-editor"
@@ -291,7 +288,7 @@ const { trigger_definition } = JSON.parse(rawText) as { trigger_definition: stri
                 disabled={compiling || Boolean(editorParsed.parseError)}
               >
                 <Play size={15} aria-hidden="true" />
-                <span>{compiling && !b2DemoMode ? 'Compiling on Chiado…' : 'Compile on Live Chiado'}</span>
+                <span>{compiling && !b2DemoMode ? 'Compiling…' : 'Compile on Chiado'}</span>
               </button>
 
               <button
@@ -299,12 +296,13 @@ const { trigger_definition } = JSON.parse(rawText) as { trigger_definition: stri
                 className="btn btn-danger-outline"
                 onClick={() => void handleLiveCompile({ forceBrokenB2: true })}
                 disabled={compiling}
+                title="Demonstrate Live B2 Triple-JSON Bug Safely"
               >
                 <Bug size={15} aria-hidden="true" />
                 <span>
                   {compiling && b2DemoMode
-                    ? 'Probing Live B2 Bug…'
-                    : 'Demonstrate Live B2 Triple-JSON Bug Safely'}
+                    ? 'Probing Live B2…'
+                    : 'Demo Live B2 Bug'}
                 </span>
               </button>
             </div>
@@ -317,7 +315,7 @@ const { trigger_definition } = JSON.parse(rawText) as { trigger_definition: stri
             <div>
               <h2 className="panel-title">Preflight Diagnostics</h2>
               <p className="panel-subtitle">
-                Mirrors <code className="mono">shutter-api/internal/usecase/eventtrigger.go</code> validation rules locally.
+                Mirrors <code className="mono">eventtrigger.go</code>
               </p>
             </div>
             {validation && (
@@ -341,7 +339,7 @@ const { trigger_definition } = JSON.parse(rawText) as { trigger_definition: stri
                   <span>All Solidity signature &amp; predicate checks passed.</span>
                 </div>
                 <div className="callout-body">
-                  Safe to submit to <code className="mono">POST /api/event/compile_trigger_definition</code> for RLP trigger compilation.
+                  Ready for <code className="mono">POST /api/event/compile_trigger_definition</code>.
                 </div>
               </div>
             ) : validation ? (
@@ -596,7 +594,7 @@ const { trigger_definition } = JSON.parse(rawText) as { trigger_definition: stri
               Generated Event-Trigger Integration Snippets
             </h2>
             <p className="panel-subtitle">
-              Automatically uses your validated (or auto-fixed) trigger payload.
+              Uses your validated or auto-fixed payload.
             </p>
           </div>
         </div>

@@ -28,7 +28,7 @@ import { buildSlaExportDataset, serializeSlaExportCsv } from './export.js';
 import { runEventPreflight, type EventPreflightRequestBody } from './preflight.js';
 import { runPulseProbes, type FetchLike } from './probes.js';
 
-const DEFAULT_VERSION = '1.1.0';
+const DEFAULT_VERSION = '1.2.0';
 const DEFAULT_CANARY_REPO = 'janitestkr-collab/shutterpulse';
 const BACKUP_CANARY_STALE_MS = 55 * 60 * 1000;
 const VALID_FAILED_STAGES = new Set<CanaryFailedStage>([

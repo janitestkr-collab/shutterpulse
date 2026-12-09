@@ -130,7 +130,7 @@ function SignerCard({
         </div>
         <div className="kv-item">
           <span className="kv-key">Alert Thresholds</span>
-          <span className="kv-val">Warn &lt; 0.5 · Critical &lt; 0.1 xDAI</span>
+          <span className="kv-val">Warn &lt; 0.5 · Crit &lt; 0.1 xDAI</span>
         </div>
         <div className="kv-item">
           <span className="kv-key">RPC Block / Latency</span>
@@ -140,7 +140,7 @@ function SignerCard({
         </div>
         <div className="kv-item">
           <span className="kv-key">Gas Model</span>
-          <span className="kv-val">~46,860 gas / register tx</span>
+          <span className="kv-val">~46,860 gas / tx</span>
         </div>
       </div>
     </div>
@@ -226,25 +226,32 @@ export function LiveSlaPulseTab({
             </h1>
 
             <div className="hero-meta-row">
-              <span className="meta-item tabular">
-                Last Probe: <strong>{pulse ? formatUtcTime(pulse.timestamp) : 'Awaiting first probe'}</strong>
-                {pulse && ` (${formatRelativeAge(pulse.timestamp)})`}
+              <span
+                className="meta-item tabular"
+                title={pulse ? `Last probe: ${formatUtcTime(pulse.timestamp)}` : undefined}
+              >
+                Probe <strong>{pulse ? formatRelativeAge(pulse.timestamp) : 'pending'}</strong>
               </span>
-              <span className="meta-item tabular">
-                Last BLS12-381 Canary:{' '}
-                <strong>{canary ? formatRelativeAge(canary.timestamp) : 'No canary ingested'}</strong>
+              <span className="meta-sep" aria-hidden="true">·</span>
+              <span
+                className="meta-item tabular"
+                title={canary ? `Last canary: ${formatUtcTime(canary.timestamp)}` : undefined}
+              >
+                Canary <strong>{canary ? formatRelativeAge(canary.timestamp) : 'none'}</strong>
               </span>
-              <span className="meta-item">
-                Cadence: 15m Worker probes · hourly (:17 UTC) GitHub Actions real crypto E2E
-              </span>
+              <span className="meta-sep" aria-hidden="true">·</span>
+              <span className="meta-item">15m/1h auto</span>
               {overview.sla_cumulative && overview.sla_cumulative.days_tracked > 0 && (
-                <span className="meta-item tabular">
-                  14d Rollup:{' '}
-                  <strong>
-                    {formatInt(overview.sla_cumulative.total_pulse_samples)} probes ·{' '}
-                    {formatInt(overview.sla_cumulative.total_canary_runs)} canaries
-                  </strong>
-                </span>
+                <>
+                  <span className="meta-sep" aria-hidden="true">·</span>
+                  <span className="meta-item tabular">
+                    14d:{' '}
+                    <strong>
+                      {formatInt(overview.sla_cumulative.total_pulse_samples)} probes /{' '}
+                      {formatInt(overview.sla_cumulative.total_canary_runs)} canaries
+                    </strong>
+                  </span>
+                </>
               )}
             </div>
           </div>
@@ -252,27 +259,29 @@ export function LiveSlaPulseTab({
           <div className="btn-row">
             <button
               type="button"
-              className="btn"
+              className="btn btn-sm"
               onClick={() => void onRefresh()}
               disabled={loading}
             >
-              <RefreshCw size={15} aria-hidden="true" />
+              <RefreshCw size={14} aria-hidden="true" />
               <span>{loading ? 'Refreshing…' : 'Refresh'}</span>
             </button>
 
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-primary btn-sm"
               onClick={() => void handleRunProbe()}
               disabled={probing || cooldownSec > 0}
+              aria-label="Run Lightweight Probe"
+              title="Run Lightweight Probe"
             >
-              <Play size={15} aria-hidden="true" />
+              <Play size={14} aria-hidden="true" />
               <span>
                 {probing
-                  ? 'Probing Chiado…'
+                  ? 'Probing…'
                   : cooldownSec > 0
-                    ? `Probe Cooldown (${cooldownSec}s)`
-                    : 'Run Lightweight Probe'}
+                    ? `Cooldown (${cooldownSec}s)`
+                    : 'Run Probe'}
               </span>
             </button>
 
@@ -280,18 +289,22 @@ export function LiveSlaPulseTab({
               href={getSlaExportUrl('csv')}
               download="shutterpulse-sla-export.csv"
               className="btn btn-sm"
+              aria-label="Download SLA CSV"
+              title="Download SLA CSV"
             >
               <Download size={14} aria-hidden="true" />
-              <span>Download SLA CSV</span>
+              <span>CSV</span>
             </a>
 
             <a
               href={getSlaExportUrl('json')}
               download="shutterpulse-sla-export.json"
               className="btn btn-sm"
+              aria-label="Download SLA JSON"
+              title="Download SLA JSON"
             >
               <Download size={14} aria-hidden="true" />
-              <span>Download SLA JSON</span>
+              <span>JSON</span>
             </a>
           </div>
         </div>
@@ -299,7 +312,7 @@ export function LiveSlaPulseTab({
         {source === 'fallback' && errorNote && (
           <div className="callout callout-info" role="status">
             <div className="callout-body">
-              <strong>Static preview mode:</strong> {errorNote} Live telemetry automatically activates once served by Cloudflare Worker <code className="mono">/api/*</code>.
+              <strong>Static preview:</strong> Worker <code className="mono">/api/*</code> unreachable — showing verified empirical baseline.
             </div>
           </div>
         )}
@@ -330,7 +343,7 @@ export function LiveSlaPulseTab({
                   label={`Open · ${primaryIncident.subsystem}`}
                 />
                 <button type="button" className="btn btn-sm" onClick={onJumpToLedger}>
-                  View Incident Ledger
+                  View Ledger
                 </button>
               </div>
             </div>
@@ -404,7 +417,7 @@ export function LiveSlaPulseTab({
             {formatPct(sla_24h.canary_pass_rate_24h)}
           </span>
           <span className="kpi-detail">
-            {sla_24h.canary_pass_count_24h} / {sla_24h.canary_runs_24h} real BLS12-381 runs passed
+            {sla_24h.canary_pass_count_24h} / {sla_24h.canary_runs_24h} BLS12-381 runs passed
           </span>
         </div>
 
@@ -412,7 +425,7 @@ export function LiveSlaPulseTab({
           <span className="kpi-label">Register Latency (p50 / p95)</span>
           <span className="kpi-value">{formatMs(sla_24h.p50_register_ms)}</span>
           <span className="kpi-detail">
-            p95 {formatMs(sla_24h.p95_register_ms)} · on-chain Chiado confirmation
+            p95 {formatMs(sla_24h.p95_register_ms)} · on-chain confirm
           </span>
         </div>
 
@@ -427,8 +440,8 @@ export function LiveSlaPulseTab({
           </span>
           <span className="kpi-detail">
             {keyReleaseStalled
-              ? `Latest run timed out (${canary?.poll_attempts ?? 0} polls) · Last pass p50 ${formatMs(sla_24h.p50_key_release_ms)}`
-              : `p95 ${formatMs(sla_24h.p95_key_release_ms)} past decryptionTimestamp`}
+              ? `Timed out (${canary?.poll_attempts ?? 0} polls) · Last pass ${formatMs(sla_24h.p50_key_release_ms)}`
+              : `p95 ${formatMs(sla_24h.p95_key_release_ms)} past unlock`}
           </span>
         </div>
 
@@ -438,7 +451,7 @@ export function LiveSlaPulseTab({
             {pulse?.chiado_eon != null ? `Eon ${pulse.chiado_eon}` : '—'}
           </span>
           <span className="kpi-detail">
-            API uptime {formatPct(sla_24h.uptime_pct)} across {sla_24h.probe_count_24h} probes
+            Uptime {formatPct(sla_24h.uptime_pct)} · {sla_24h.probe_count_24h} probes
           </span>
         </div>
       </section>
@@ -451,10 +464,10 @@ export function LiveSlaPulseTab({
               Dual Signer xDAI Balance &amp; Registration Runway
             </h2>
             <p className="panel-subtitle">
-              Real-time gas-sponsorship runway via public JSON-RPC (tracks Shutter API signer depletion alerts per shutter-api #135/#137 without touching Mainnet API write quotas).
+              Public RPC runway · Complements #137 · Zero Mainnet quota
             </p>
           </div>
-          <StatusBadge tone="ok" label="Zero Mainnet API Quota Used" icon="shield" />
+          <StatusBadge tone="ok" label="Zero Mainnet Quota" icon="shield" />
         </div>
 
         {signer_balances ? (
@@ -473,7 +486,7 @@ export function LiveSlaPulseTab({
           </div>
         ) : (
           <p style={{ color: 'var(--ink-muted)' }}>
-            No signer balance snapshot yet. Click <strong>Run Lightweight Probe</strong> above to query Chiado &amp; Gnosis Mainnet RPCs.
+            No snapshot yet — click <strong>Run Probe</strong> above to query public RPCs.
           </p>
         )}
       </section>
@@ -486,7 +499,7 @@ export function LiveSlaPulseTab({
               24h Endpoint Latency &amp; Live Probe Matrix
             </h2>
             <p className="panel-subtitle">
-              Tracks core encryption data, Event-Trigger compilation, B2 malformed-400 regression integrity, and B4 Swagger /docs/ redirect health.
+              Live Chiado endpoints, B2 error integrity, and B4 redirect.
             </p>
           </div>
           {pulse && (() => {
@@ -554,18 +567,18 @@ export function LiveSlaPulseTab({
               Recent Real BLS12-381 E2E Canary Runs
             </h2>
             <p className="panel-subtitle">
-              Scheduled hourly (:17 UTC) on GitHub Actions using pure-JS @shutterpulse/crypto: fetch eon key → encrypt locally → register on Chiado → poll keyper release → decrypt locally &amp; verify plaintext.
+              Hourly (:17 UTC) pure-JS E2E: fetch → encrypt → register → poll → decrypt.
             </p>
           </div>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--ink-muted)', fontSize: '12px' }}>
             <ShieldCheck size={15} aria-hidden="true" />
-            <span>Internal keyper IPs automatically redacted</span>
+            <span>Keyper IPs redacted</span>
           </div>
         </div>
 
         {sortedCanaries.length === 0 ? (
           <p style={{ color: 'var(--ink-muted)' }}>
-            No canary runs ingested yet. Trigger the GitHub Actions workflow <code className="mono">canary.yml</code> or run <code className="mono">npm run canary:run</code> to publish a live proof.
+            No canary runs yet — run <code className="mono">canary.yml</code> or <code className="mono">npm run canary:run</code>.
           </p>
         ) : (
           <div className="table-region" tabIndex={0} role="region" aria-labelledby="canary-runs-heading">

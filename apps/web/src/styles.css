@@ -225,7 +225,7 @@ pre,
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-block: 14px 10px;
+  padding-block: 10px 6px;
 }
 
 .brand-lockup {
@@ -417,13 +417,13 @@ pre,
 
 .main-content {
   flex: 1;
-  padding-block: 24px 48px;
+  padding-block: 16px 40px;
 }
 
 .view-stack {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 14px;
 }
 
 /* --- Panels & Sections --- */
@@ -432,16 +432,16 @@ pre,
   background-color: var(--bg-panel);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: 20px;
+  padding: 16px 18px;
 }
 
 .panel-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .panel-header > * {
@@ -477,7 +477,7 @@ pre,
   margin-top: 6px;
   font-size: var(--text-base);
   color: var(--ink-secondary);
-  max-width: 74ch;
+  max-width: 96ch;
 }
 
 /* --- Status Badges --- */
@@ -634,10 +634,10 @@ a.btn:hover {
   background-color: var(--bg-panel);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: 22px 24px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .status-hero.state-degraded {
@@ -663,7 +663,7 @@ a.btn:hover {
 .hero-headline-group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   flex: 1 1 360px;
 }
@@ -671,14 +671,14 @@ a.btn:hover {
 .hero-title-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .hero-title {
-  font-size: var(--text-2xl);
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.025em;
   line-height: 1.2;
   color: var(--ink-primary);
 }
@@ -687,9 +687,14 @@ a.btn:hover {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 18px;
-  font-size: var(--text-sm);
+  gap: 4px 10px;
+  font-size: var(--text-xs);
   color: var(--ink-muted);
+}
+
+.meta-sep {
+  color: var(--border-strong);
+  user-select: none;
 }
 
 .meta-item {
@@ -703,8 +708,8 @@ a.btn:hover {
 .callout {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: 8px;
+  padding: 11px 14px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-elevated);
@@ -791,10 +796,10 @@ a.btn:hover {
 }
 
 .kpi-cell {
-  padding: 18px 20px;
+  padding: 14px 18px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   border-right: 1px solid var(--border-subtle);
 }
 
@@ -840,13 +845,13 @@ a.btn:hover {
 .grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  gap: 14px;
 }
 
 .grid-split-wide {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-  gap: 20px;
+  gap: 14px;
   align-items: start;
 }
 
@@ -856,10 +861,10 @@ a.btn:hover {
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 16px 18px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .signer-head {
@@ -1034,7 +1039,7 @@ a.btn:hover {
 }
 
 .data-table tbody td {
-  padding: 12px 14px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--ink-secondary);
   vertical-align: top;
@@ -1185,7 +1190,7 @@ a.btn:hover {
 .textarea.code-editor {
   font-family: var(--font-mono);
   font-size: var(--text-sm);
-  min-height: 220px;
+  min-height: 200px;
   tab-size: 2;
 }
 
@@ -1194,19 +1199,19 @@ a.btn:hover {
 .preset-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .preset-btn {
   text-align: left;
-  padding: 14px 15px;
+  padding: 11px 14px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-elevated);
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   min-height: 44px;
   transition: border-color 150ms ease, background-color 150ms ease;
 }

@@ -10,6 +10,37 @@ interface ReadinessLedgerTabProps {
   bundle: TelemetryBundle;
 }
 
+const CONCISE_BUG_COPY: Record<
+  KnownBugRecord['id'],
+  { title: string; summary: string; target: string }
+> = {
+  B1: {
+    title: 'Chiado Eon-16 Key-Release Stall & 500/502 Refusals',
+    summary: 'On-chain registration succeeds, but key release stalls 404 with 500/502s.',
+    target: '/api/time/get_decryption_key',
+  },
+  B2: {
+    title: 'Concatenated Multi-JSON on HTTP 400 Compile Errors',
+    summary: 'Missing return double-writes JSON on 400s, crashing JSON.parse().',
+    target: 'crypto.go & error.go',
+  },
+  B3: {
+    title: 'README Event-Trigger cURL Fails Compile Validation',
+    summary: 'Reversed Solidity syntax & integer number: 25433 break requests.',
+    target: 'README.md (L177, L187)',
+  },
+  B4: {
+    title: 'Swagger /docs Redirect Lands on HTTP 404',
+    summary: 'GET /docs redirects to /docs/ (404) instead of /docs/index.html.',
+    target: '/docs → /docs/ (404)',
+  },
+  B5: {
+    title: 'shutter-sdk Fails in Edge & Bundles ~1.1 MB WASM',
+    summary: 'Throws in Workers/Edge; solved by 31.88 KB pure-JS engine.',
+    target: 'shutter-sdk get-blst.ts:26',
+  },
+};
+
 function bugStatusBadge(
   bug: KnownBugRecord,
   pulse: PulseSnapshot | null,
@@ -108,7 +139,7 @@ export function ReadinessLedgerTab({ bundle }: ReadinessLedgerTabProps) {
               Production Readiness Ledger
             </h1>
             <p className="section-desc">
-              Automatic state-transition incident log paired with our empirical B1–B5 Shutter API &amp; SDK integration audit. Every upstream error string is sanitized to strip private keyper endpoints.
+              Live Chiado incident log &amp; empirical B1–B5 conversion audit (private IPs scrubbed).
             </p>
           </div>
           <div className="btn-row">
@@ -122,17 +153,21 @@ export function ReadinessLedgerTab({ bundle }: ReadinessLedgerTabProps) {
               href={getSlaExportUrl('csv')}
               download="shutterpulse-sla-export.csv"
               className="btn btn-sm"
+              aria-label="Download SLA CSV"
+              title="Download SLA CSV"
             >
               <Download size={14} aria-hidden="true" />
-              <span>Download SLA CSV</span>
+              <span>CSV</span>
             </a>
             <a
               href={getSlaExportUrl('json')}
               download="shutterpulse-sla-export.json"
               className="btn btn-sm"
+              aria-label="Download SLA JSON"
+              title="Download SLA JSON"
             >
               <Download size={14} aria-hidden="true" />
-              <span>Download SLA JSON</span>
+              <span>JSON</span>
             </a>
           </div>
         </div>
@@ -146,7 +181,7 @@ export function ReadinessLedgerTab({ bundle }: ReadinessLedgerTabProps) {
               Verified Production Blockers &amp; Upstream PR Audit (B1–B5)
             </h2>
             <p className="panel-subtitle">
-              Live probe signals automatically cross-verify B1 (Chiado Eon-16 stall), B2 (concatenated multi-JSON HTTP 400), and B4 (/docs/ 404 redirect) against live Chiado Staging every 15–60 minutes. Upstream HTTP 5xx outages mark B2/B4 inconclusive instead of resolved.
+              Live 15m/1h verification · HTTP 5xx renders Inconclusive, never false-green.
             </p>
           </div>
         </div>
@@ -165,6 +200,7 @@ export function ReadinessLedgerTab({ bundle }: ReadinessLedgerTabProps) {
             <tbody>
               {known_bugs.map((bug) => {
                 const badge = bugStatusBadge(bug, latestPulse);
+                const copy = CONCISE_BUG_COPY[bug.id];
                 return (
                   <tr key={bug.id}>
                     <td data-label="ID">
@@ -183,16 +219,20 @@ export function ReadinessLedgerTab({ bundle }: ReadinessLedgerTabProps) {
                       <StatusBadge tone={badge.tone} label={badge.label} withDot />
                     </td>
                     <td data-label="Blocker & Root Cause">
-                      <div style={{ fontWeight: 600, color: 'var(--ink-primary)', marginBottom: '4px' }}>
-                        {bug.title}
+                      <div style={{ fontWeight: 600, color: 'var(--ink-primary)', marginBottom: '2px' }}>
+                        {copy?.title ?? bug.title}
                       </div>
-                      <div style={{ color: 'var(--ink-secondary)', fontSize: '13px' }}>
-                        {bug.summary}
+                      <div style={{ color: 'var(--ink-secondary)', fontSize: '13px' }} title={bug.summary}>
+                        {copy?.summary ?? bug.summary}
                       </div>
                     </td>
                     <td data-label="Affected Target">
-                      <code className="hex-wrap" style={{ fontSize: '12px', color: 'var(--ink-secondary)' }}>
-                        {bug.target}
+                      <code
+                        className="hex-wrap"
+                        style={{ fontSize: '12px', color: 'var(--ink-secondary)' }}
+                        title={bug.target}
+                      >
+                        {copy?.target ?? bug.target}
                       </code>
                     </td>
                     <td data-label="Upstream Reference">
@@ -234,7 +274,7 @@ export function ReadinessLedgerTab({ bundle }: ReadinessLedgerTabProps) {
               Automated Incident Timeline
             </h2>
             <p className="panel-subtitle">
-              Opened and resolved strictly on state transitions inside Cloudflare KV (<code className="mono">incidents:log</code>) alongside the 14-day cumulative rollup (<code className="mono">sla:daily:14d</code>) to stay under 45% of the free-tier write ceiling.
+              State-transition KV log + 14d rollup (≤380 free writes/day).
             </p>
           </div>
 
@@ -342,13 +382,13 @@ export function ReadinessLedgerTab({ bundle }: ReadinessLedgerTabProps) {
           <div className="signer-card">
             <span className="signer-network">Worker CPU &amp; KV Budget Guard</span>
             <p className="callout-body">
-              Cloudflare Worker stays under <strong>2 ms CPU/invocation</strong> (5× below the 10 ms free-tier limit) by running pure-JS BLS12-381 pairings client-side in your browser and inside GitHub Actions canaries. Total KV writes (including the 14-day cumulative SLA rollup) stay at <strong>&le; 380 / 1,000 free writes/day</strong>.
+              <strong>&lt;2 ms Worker CPU</strong> (10 ms cap) via client/Actions BLS12-381 · <strong>&le;380 / 1,000</strong> KV writes/day.
             </p>
           </div>
           <div className="signer-card">
             <span className="signer-network">Mainnet Quota &amp; Privacy Guard</span>
             <p className="callout-body">
-              Zero automated write or read calls ever hit Gnosis Mainnet Shutter API — Mainnet signer balance and gas runway are monitored strictly via free public RPC (<code className="mono">rpc.gnosischain.com</code>). All error logs redact RFC1918 / internal keyper <code className="mono">dial tcp</code> endpoints before persistence.
+              Zero Mainnet Shutter API calls (public RPC only) · RFC1918 keyper IPs redacted before storage.
             </p>
           </div>
         </div>

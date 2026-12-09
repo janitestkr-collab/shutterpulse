@@ -129,7 +129,7 @@ export function App() {
       <footer className="site-footer">
         <div className="container footer-inner">
           <span>
-            ShutterPulse by Quiet Ledger · Zero-Cost Independent Monitor · Mainnet API Quota Protected (RPC-Only Monitoring)
+            ShutterPulse · Zero-Cost Independent Monitor · Mainnet Quota Protected (RPC-Only)
           </span>
           <div className="footer-links">
             <a

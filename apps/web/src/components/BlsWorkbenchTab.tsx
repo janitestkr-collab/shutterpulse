@@ -190,7 +190,7 @@ export function BlsWorkbenchTab() {
     } catch (err) {
       const msgErr = sanitizeErrorText(err instanceof Error ? err.message : String(err)) ?? 'Request failed';
       setLabError(
-        `Direct browser request to Chiado Staging failed (${msgErr}). If blocked by network/CORS policy or upstream availability, use "Verify Historical Chiado Eon-16 Proof" to test real BLS12-381 encryption & decryption immediately.`,
+        `Chiado Staging request failed (${msgErr}). Use "Verify Historical Eon-16 Proof" to test real BLS12-381 locally anytime.`,
       );
     } finally {
       setLabBusy(false);
@@ -349,12 +349,12 @@ export default {
               Pure-JS BLS12-381 Threshold Cryptography Workbench
             </h1>
             <p className="section-desc">
-              Runs real Shutter v0x03 threshold encryption &amp; decryption 100% client-side using <code className="mono">@shutterpulse/crypto</code> (<code className="mono">@noble/curves/bls12-381</code>). Solves B5: 31 KB gzipped, zero <code className="mono">blst.wasm</code> hosting hacks, zero Node polyfills, and zero server trust.
+              Client-side Shutter v0x03 threshold crypto in 31.88 KB pure JS — zero WASM, zero server trust.
             </p>
           </div>
           <div className="btn-row">
             <StatusBadge tone="ok" label="0 WASM · 0 Server Trust" icon="shield" />
-            <StatusBadge tone="info" label="31.2 KB Gzipped Engine" />
+            <StatusBadge tone="info" label="31.88 KB Gzipped Engine" />
           </div>
         </div>
       </section>
@@ -367,7 +367,7 @@ export default {
               Official 18-Vector Shutter SDK Verification Suite
             </h2>
             <p className="panel-subtitle">
-              Executes every official encryption and decryption test vector from <code className="mono">shutter-network/shutter-sdk/tests/test-data.json</code> (0 B through 321 B payloads) byte-for-byte inside your browser.
+              18/18 official <code className="mono">shutter-sdk</code> encryption &amp; decryption vectors verified locally.
             </p>
           </div>
 
@@ -388,8 +388,8 @@ export default {
               <Cpu size={15} aria-hidden="true" />
               <span>
                 {vectorsRunning
-                  ? 'Executing 18 BLS12-381 Pairings…'
-                  : 'Run All 18 Official Shutter SDK Vectors Locally'}
+                  ? 'Running 18 Pairings…'
+                  : 'Run 18 Official Vectors Locally'}
               </span>
             </button>
           </div>
@@ -470,7 +470,7 @@ export default {
         ) : (
           <div className="callout">
             <div className="callout-body">
-              Ready to run <strong>{OFFICIAL_SHUTTER_VECTORS.length}</strong> official vectors (9 encryption + 9 decryption, testing PKCS#7-32 padding boundaries, <code className="mono">SHUTTER_V01_BLS12381G1_XMD:SHA-256_SSWU_RO_</code> hash-to-curve, and <code className="mono">blst</code> Fp12 canonical serialization isomorphism). Click the button above to execute locally.
+              Click to verify all {OFFICIAL_SHUTTER_VECTORS.length} official vectors in-browser (&lt;200ms).
             </div>
           </div>
         )}
@@ -484,14 +484,14 @@ export default {
               Live Chiado Time-Lock Encrypt &amp; Decrypt Lab
             </h2>
             <p className="panel-subtitle">
-              Encrypt any message locally against live Chiado Eon-16 keys before registering on-chain, OR run instant local round-trip verification against our verified Chiado Eon-16 on-chain proof (works even while live Chiado keypers are stalled).
+              Encrypt locally for Chiado Eon-16 or verify our committed on-chain proof instantly.
             </p>
           </div>
         </div>
 
         <div className="grid-split-wide">
           {/* Left: Inputs & Controls */}
-          <div className="view-stack" style={{ gap: '14px' }}>
+          <div className="view-stack" style={{ gap: '12px' }}>
             <div className="field">
               <label htmlFor="wb-plaintext" className="field-label">
                 <span>Plaintext Payload (UTF-8 / JSON)</span>
@@ -500,7 +500,7 @@ export default {
               <textarea
                 id="wb-plaintext"
                 className="textarea code-editor"
-                style={{ minHeight: '144px' }}
+                style={{ minHeight: '132px' }}
                 value={plaintext}
                 onChange={(e) => setPlaintext(e.target.value)}
                 spellCheck={false}
@@ -510,7 +510,7 @@ export default {
             <div className="field">
               <label htmlFor="wb-lead-sec" className="field-label">
                 <span>Live Chiado Unlock Lead Time</span>
-                <span className="field-hint">Seconds from now until key release timestamp</span>
+                <span className="field-hint">Seconds until unlock</span>
               </label>
               <select
                 id="wb-lead-sec"
@@ -534,7 +534,7 @@ export default {
               >
                 <Lock size={15} aria-hidden="true" />
                 <span>
-                  {labBusy ? 'Encrypting & Registering…' : 'Encrypt Locally & Register on Chiado'}
+                  {labBusy ? 'Encrypting & Registering…' : 'Encrypt & Register on Chiado'}
                 </span>
               </button>
 
@@ -545,7 +545,7 @@ export default {
                 disabled={labBusy}
               >
                 <ShieldCheck size={15} aria-hidden="true" />
-                <span>Verify Historical Chiado Eon-16 Proof</span>
+                <span>Verify Historical Eon-16 Proof</span>
               </button>
             </div>
 
@@ -579,9 +579,7 @@ export default {
 
             {!labState ? (
               <div className="callout-body">
-                Choose <strong>Verify Historical Chiado Eon-16 Proof</strong> for instant zero-wait local encryption + decryption against live Chiado tx{' '}
-                <code className="mono">{shortHash(HISTORICAL_CHIADO_EON16_PROOF.tx_hash, 10, 6)}</code>, or click{' '}
-                <strong>Encrypt Locally &amp; Register on Chiado</strong> to create a brand-new on-chain time-lock registration.
+                Run Historical Proof for instant verification, or Register Live on Chiado.
               </div>
             ) : (
               <>
@@ -729,7 +727,7 @@ export default {
               Ready-to-Ship Integration Snippets
             </h2>
             <p className="panel-subtitle">
-              Drop-in examples synced to your current payload and unlock lead time — zero WASM bundler friction.
+              Synced to your payload &amp; unlock lead — zero WASM.
             </p>
           </div>
         </div>
