@@ -2,7 +2,7 @@ name: ShutterPulse Chiado E2E Canary
 
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '13,43 * * * *'
   workflow_dispatch:
     inputs:
       lead_sec:
