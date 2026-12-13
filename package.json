@@ -13,6 +13,7 @@
   },
   "scripts": {
     "build:packages": "npm run build --workspace=@shutterpulse/shared",
+    "test": "npm run test:all",
     "test:crypto": "npm run test --workspace=@shutterpulse/crypto",
     "test:shared": "npm run build --workspace=@shutterpulse/shared && npm run test --workspace=@shutterpulse/shared",
     "test:worker": "npm run build --workspace=@shutterpulse/shared && npm run test --workspace=shutterpulse-worker",

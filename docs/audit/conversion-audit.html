@@ -1,0 +1,1581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ShutterPulse — Shutter API Production Readiness &amp; Conversion Audit</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  @page {
+    size: 1280px 720px;
+    margin: 0;
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  :root {
+    --paper: #f8fafc;
+    --surface: #ffffff;
+    --surface-alt: #f1f5f9;
+    --ink: #0f172a;
+    --ink-2: #334155;
+    --muted: #475569;
+    --border: #cbd5e1;
+    --border-soft: #e2e8f0;
+    --cobalt: #2563eb;
+    --cobalt-ink: #1d4ed8;
+    --cobalt-bg: #eff6ff;
+    --cobalt-bd: #93c5fd;
+    --emerald: #059669;
+    --emerald-ink: #047857;
+    --emerald-bg: #ecfdf5;
+    --emerald-bd: #6ee7b7;
+    --amber: #d97706;
+    --amber-ink: #b45309;
+    --amber-bg: #fffbeb;
+    --amber-bd: #fcd34d;
+    --crimson: #dc2626;
+    --crimson-ink: #b91c1c;
+    --crimson-bg: #fef2f2;
+    --crimson-bd: #fca5a5;
+    --font-serif: 'Source Serif 4', Georgia, serif;
+    --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  html, body {
+    background: #e2e8f0;
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  @media print {
+    html, body {
+      background: var(--paper);
+    }
+  }
+
+  a {
+    color: var(--cobalt-ink);
+    text-decoration: none;
+  }
+
+  a:hover {
+    text-decoration: underline;
+  }
+
+  .slide {
+    width: 1280px;
+    height: 720px;
+    background: var(--paper);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    padding: 28px 40px 24px 40px;
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .slide:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  /* Running top hairline accent on cover & content slides */
+  .top-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 4px;
+    background: var(--cobalt);
+  }
+
+  /* Slide Header */
+  .slide-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 16px;
+    flex-shrink: 0;
+  }
+
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--cobalt);
+    margin-bottom: 4px;
+  }
+
+  .slide-title {
+    font-family: var(--font-serif);
+    font-size: 23px;
+    font-weight: 600;
+    line-height: 1.16;
+    color: var(--ink);
+    letter-spacing: -0.015em;
+    word-spacing: 0.06em;
+  }
+
+  .head-meta {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--muted);
+    text-align: right;
+    line-height: 1.45;
+    flex-shrink: 0;
+  }
+
+  .slide-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* Footer */
+  .slide-foot {
+    margin-top: 12px;
+    padding-top: 9px;
+    border-top: 1px solid var(--border-soft);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+
+  .slide-foot strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  /* Cards & Surfaces */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px 16px;
+  }
+
+  .card-muted {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px 14px;
+  }
+
+  .card-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .card-kicker {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 5px;
+  }
+
+  /* Badges */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 3px;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .b-crimson { background: var(--crimson-bg); color: var(--crimson-ink); border: 1px solid var(--crimson-bd); }
+  .b-amber   { background: var(--amber-bg);   color: var(--amber-ink);   border: 1px solid var(--amber-bd); }
+  .b-cobalt  { background: var(--cobalt-bg);  color: var(--cobalt-ink);  border: 1px solid var(--cobalt-bd); }
+  .b-emerald { background: var(--emerald-bg); color: var(--emerald-ink); border: 1px solid var(--emerald-bd); }
+  .b-slate   { background: var(--surface-alt); color: var(--ink-2);      border: 1px solid var(--border); }
+
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .dot-crimson { background: var(--crimson); }
+  .dot-amber   { background: var(--amber); }
+  .dot-cobalt  { background: var(--cobalt); }
+  .dot-emerald { background: var(--emerald); }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ============== SLIDE 1: COVER ============== */
+  .cover-slide {
+    padding: 34px 44px 26px 44px;
+    justify-content: space-between;
+  }
+
+  .cover-topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .cover-grid {
+    display: grid;
+    grid-template-columns: 1.38fr 1fr;
+    gap: 28px;
+    align-items: stretch;
+    margin: 18px 0 14px 0;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .cover-left {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .cover-h1 {
+    font-family: var(--font-serif);
+    font-size: 54px;
+    font-weight: 600;
+    line-height: 1.04;
+    color: var(--ink);
+    letter-spacing: -0.025em;
+    word-spacing: 0.06em;
+    margin-bottom: 10px;
+  }
+
+  .cover-sub {
+    font-size: 20px;
+    font-weight: 500;
+    line-height: 1.32;
+    color: var(--ink-2);
+    max-width: 620px;
+    margin-bottom: 16px;
+  }
+
+  .cover-audience {
+    border: 1px solid var(--border);
+    padding: 8px 14px;
+    background: var(--surface);
+    border-radius: 5px;
+    font-size: 12.5px;
+    line-height: 1.48;
+    color: var(--ink-2);
+    margin-bottom: 18px;
+  }
+
+  .cover-audience strong { color: var(--ink); }
+
+  .proof-chips {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+
+  .proof-chip {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 11px 12px;
+  }
+
+  .proof-chip.pc-amber   { border-top: 3px solid var(--amber); }
+  .proof-chip.pc-emerald { border-top: 3px solid var(--emerald); }
+  .proof-chip.pc-cobalt  { border-top: 3px solid var(--cobalt); }
+
+  .pc-val {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 3px;
+  }
+
+  .pc-sub {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: var(--muted);
+    line-height: 1.4;
+  }
+
+  .dossier-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .dossier-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .dossier-row:last-of-type {
+    border-bottom: none;
+  }
+
+  .dossier-lbl {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .dossier-val {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--ink);
+    word-break: break-all;
+  }
+
+  .dossier-val a {
+    color: var(--cobalt-ink);
+    font-weight: 500;
+  }
+
+  .cover-strip {
+    background: var(--cobalt-bg);
+    border: 1px solid var(--cobalt-bd);
+    border-radius: 6px;
+    padding: 10px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    font-size: 12px;
+    color: var(--ink);
+  }
+
+  .cover-strip strong { color: var(--cobalt-ink); }
+
+  /* ============== SLIDE 2: MATRIX ============== */
+  .audit-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    font-size: 11.5px;
+  }
+
+  .audit-table th {
+    background: var(--surface-alt);
+    text-align: left;
+    padding: 9px 11px;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .audit-table td {
+    padding: 10px 11px;
+    border-bottom: 1px solid var(--border-soft);
+    vertical-align: top;
+    line-height: 1.42;
+    color: var(--ink-2);
+  }
+
+  .audit-table tr:last-child td {
+    border-bottom: none;
+  }
+
+  .id-pill {
+    display: inline-block;
+    width: 30px;
+    text-align: center;
+    padding: 3px 0;
+    border-radius: 3px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #fff;
+  }
+  .id-b1 { background: var(--crimson); }
+  .id-b2, .id-b3 { background: var(--amber); }
+  .id-b4 { background: var(--cobalt); }
+  .id-b5 { background: var(--emerald); }
+
+  .td-strong {
+    font-weight: 600;
+    color: var(--ink);
+    display: block;
+    margin-bottom: 2px;
+  }
+
+  .td-code {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  .overlap-grid {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr 1fr 0.95fr;
+    gap: 10px;
+  }
+
+  .overlap-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 9px 11px;
+  }
+
+  .overlap-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .overlap-desc {
+    font-size: 10.5px;
+    line-height: 1.36;
+    color: var(--muted);
+  }
+
+  /* ============== SLIDE 3: GO DIFF ============== */
+  .two-col-3 {
+    display: grid;
+    grid-template-columns: 1.12fr 0.88fr;
+    gap: 16px;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .col-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    min-height: 0;
+  }
+
+  .diff-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .diff-head {
+    background: var(--surface-alt);
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .diff-pre {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 1.46;
+    padding: 8px 0;
+    white-space: pre;
+    overflow: hidden;
+  }
+
+  .dl {
+    display: block;
+    padding: 0 12px;
+    color: var(--ink-2);
+  }
+  .dl-del { background: #fef2f2; color: #991b1b; }
+  .dl-add { background: #ecfdf5; color: #065f46; font-weight: 500; }
+
+  .repro-pre {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    line-height: 1.42;
+    padding: 8px 10px;
+    border-radius: 4px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .repro-bad {
+    background: var(--crimson-bg);
+    border: 1px solid var(--crimson-bd);
+    color: #7f1d1d;
+  }
+
+  .repro-ok {
+    background: var(--emerald-bg);
+    border: 1px solid var(--emerald-bd);
+    color: #065f46;
+  }
+
+  .verify-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .verify-list li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    padding: 6px 9px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border-soft);
+    border-radius: 4px;
+  }
+
+  /* ============== SLIDE 4: FORENSICS & RUNWAY ============== */
+  .kpi-row {
+    display: grid;
+    grid-template-columns: 1.05fr 1.05fr 0.95fr 0.95fr;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  .kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 11px 14px;
+  }
+
+  .kpi-lbl {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+
+  .kpi-num {
+    font-family: var(--font-mono);
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    margin-bottom: 3px;
+  }
+
+  .kpi-note {
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+
+  .two-col-4 {
+    display: grid;
+    grid-template-columns: 1.18fr 0.82fr;
+    gap: 16px;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .inc-item {
+    border: 1px solid var(--crimson-bd);
+    border-radius: 5px;
+    padding: 8px 10px;
+    background: var(--paper);
+    margin-bottom: 8px;
+  }
+  .inc-item.warn { border-color: var(--amber-bd); }
+  .inc-item:last-child { margin-bottom: 0; }
+
+  .inc-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 3px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .inc-meta {
+    font-family: var(--font-mono);
+    font-size: 9.8px;
+    color: var(--muted);
+    line-height: 1.42;
+  }
+
+  .scrub-box {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 9px 11px;
+    margin-top: 8px;
+  }
+
+  .signer-card {
+    border: 1px solid var(--border-soft);
+    border-radius: 5px;
+    padding: 8px 11px;
+    background: var(--paper);
+    margin-bottom: 7px;
+  }
+
+  .bar-track {
+    width: 100%;
+    height: 9px;
+    background: #e2e8f0;
+    border-radius: 3px;
+    overflow: hidden;
+    margin: 5px 0 4px 0;
+  }
+
+  .bar-fill {
+    height: 100%;
+    border-radius: 3px;
+  }
+
+  /* ============== SLIDE 5: CRYPTO & BUDGET ============== */
+  .two-col-5 {
+    display: grid;
+    grid-template-columns: 1.06fr 0.94fr;
+    gap: 16px;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .cmp-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+    margin-top: 8px;
+  }
+
+  .cmp-table th {
+    text-align: left;
+    padding: 6px 8px;
+    background: var(--surface-alt);
+    font-family: var(--font-mono);
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .cmp-table td {
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--border-soft);
+    vertical-align: top;
+    line-height: 1.36;
+  }
+
+  .cmp-table tr:last-child td { border-bottom: none; }
+
+  .budget-row {
+    margin-bottom: 11px;
+  }
+  .budget-row:last-child { margin-bottom: 0; }
+
+  .budget-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 11.5px;
+    margin-bottom: 4px;
+  }
+
+  .budget-head strong { color: var(--ink); }
+  .budget-head span { font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+
+  /* ============== SLIDE 6: CHECKLIST & LINKS ============== */
+  .two-col-6 {
+    display: grid;
+    grid-template-columns: 1.08fr 0.92fr;
+    gap: 16px;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .check-item {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 8px 10px;
+    border: 1px solid var(--border-soft);
+    border-radius: 5px;
+    background: var(--paper);
+    margin-bottom: 7px;
+  }
+
+  .check-item:last-child { margin-bottom: 0; }
+
+  .check-num {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 3px;
+    color: #fff;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  .check-txt {
+    font-size: 11.2px;
+    line-height: 1.4;
+    color: var(--ink-2);
+  }
+  .check-txt strong { color: var(--ink); }
+
+  .lim-list {
+    margin-left: 16px;
+    font-size: 10.8px;
+    line-height: 1.45;
+    color: var(--ink-2);
+  }
+  .lim-list li { margin-bottom: 4px; }
+  .lim-list li:last-child { margin-bottom: 0; }
+
+  .link-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 10.5px;
+  }
+  .link-table td {
+    padding: 5.5px 6px;
+    border-bottom: 1px solid var(--border-soft);
+    vertical-align: middle;
+  }
+  .link-table tr:last-child td { border-bottom: none; }
+  .link-lbl {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+    width: 112px;
+  }
+  .link-url {
+    font-family: var(--font-mono);
+    font-size: 9.6px;
+    word-break: break-all;
+  }
+
+  .payout-bar {
+    background: var(--cobalt-bg);
+    border: 1px solid var(--cobalt-bd);
+    border-radius: 5px;
+    padding: 9px 12px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    line-height: 1.45;
+    color: var(--ink);
+  }
+</style>
+</head>
+<body>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 1: EXECUTIVE COVER                                               -->
+<!-- ====================================================================== -->
+<section class="slide cover-slide">
+  <div class="top-bar"></div>
+
+  <div class="cover-topbar">
+    <div class="eyebrow" style="margin:0;">SHUTTER DAO 0x36 IMPACT PILOT · ROUND 2 · WORKSTREAM 2 (SHUTTER API CONVERSION)</div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <span class="badge b-emerald"><span class="dot dot-emerald"></span>$0 / MO RECURRING</span>
+      <span class="badge b-slate">SNAPSHOT: 2026-12-09 06:00 UTC</span>
+    </div>
+  </div>
+
+  <div class="cover-grid">
+    <div class="cover-left">
+      <div>
+        <div class="eyebrow" style="margin-bottom:8px;">EXECUTIVE &amp; TECHNICAL CONVERSION AUDIT MEMO</div>
+        <h1 class="cover-h1">ShutterPulse</h1>
+        <div class="cover-sub">Shutter API Production Readiness &amp; Developer Conversion Audit — Chiado Staging to Gnosis Mainnet</div>
+
+        <div class="cover-audience">
+          <strong>Prepared for:</strong> Brainbot / Exocortex GmbH Engineering &amp; Shutter DAO 0x36 Voters<br>
+          <strong>Author:</strong> Quiet Ledger (<span class="mono">janitestkr-collab</span>) &nbsp;·&nbsp; <strong>License:</strong> MIT &nbsp;·&nbsp; <strong>Grant Request:</strong> $2,000 USD
+        </div>
+
+        <div style="font-size:12.5px; line-height:1.52; color:var(--ink-2); max-width:635px;">
+          Teams evaluating Shutter API from Chiado Staging (<strong>active Staging API keypers</strong>, distinct from the Nov 25 retired encrypted-mempool set) to Gnosis Mainnet hit silent friction: no real-crypto SLA canary, unparseable multi-JSON HTTP 400 errors, broken README triggers, and a <span class="mono">1.1 MB</span> WASM SDK incompatible with Edge Workers.
+        </div>
+      </div>
+
+      <div>
+        <div class="card-kicker" style="margin-bottom:8px;">LIVE VERIFIED ENGINEERING PROOFS (AS OF DEC 9, 2026)</div>
+        <div class="proof-chips">
+          <div class="proof-chip pc-amber">
+            <div class="pc-val">PR #144 Go Fix Open</div>
+            <div class="pc-sub">shutter-api#144 (+227/-12)<br>Single-JSON 400 + README<br>go test / go vet / build PASS</div>
+          </div>
+          <div class="proof-chip pc-emerald">
+            <div class="pc-val">18/18 Pure-JS BLS12-381</div>
+            <div class="pc-sub">@shutterpulse/crypto<br>31.88 KB gzip · 0 WASM<br>46/46 workspace tests PASS</div>
+          </div>
+          <div class="proof-chip pc-cobalt">
+            <div class="pc-val">24/7 Chiado+Mainnet SLA</div>
+            <div class="pc-sub">15m Worker + Hourly Canary<br>14d CSV/JSON · 94.83% 24h SLA<br>Tri-state 5xx · RPC-only watch</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="dossier-card">
+      <div>
+        <div class="card-kicker">VERIFIABLE LIVE ENDPOINTS &amp; ARTIFACTS</div>
+        <div class="dossier-row">
+          <div class="dossier-lbl">Live Telemetry, Workbench &amp; 14d SLA Export</div>
+          <div class="dossier-val"><a href="https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev">shutterpulse.quiet-ledger-27a12e8884b5.workers.dev</a> · <a href="https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev/api/export/sla?format=csv">CSV</a> · <a href="https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev/api/export/sla?format=json">JSON</a></div>
+        </div>
+        <div class="dossier-row">
+          <div class="dossier-lbl">Upstream Go Bugfix Pull Request (Zero Overlap)</div>
+          <div class="dossier-val"><a href="https://github.com/shutter-network/shutter-api/pull/144">https://github.com/shutter-network/shutter-api/pull/144</a></div>
+        </div>
+        <div class="dossier-row">
+          <div class="dossier-lbl">Public MIT Source Repository</div>
+          <div class="dossier-val"><a href="https://github.com/janitestkr-collab/shutterpulse">https://github.com/janitestkr-collab/shutterpulse</a></div>
+        </div>
+        <div class="dossier-row">
+          <div class="dossier-lbl">Automated Hourly Real BLS12-381 Canary (17 * * * *)</div>
+          <div class="dossier-val"><a href="https://github.com/janitestkr-collab/shutterpulse/actions/workflows/canary.yml">github.com/janitestkr-collab/shutterpulse/.../canary.yml</a></div>
+        </div>
+        <div class="dossier-row">
+          <div class="dossier-lbl">Live On-Chain Evidence (Chiado Eon-16)</div>
+          <div class="dossier-val">Interop: <a href="https://gnosis-chiado.blockscout.com/tx/0x33073c89101e33f2cb6e807e4a5bf3800c6e406a03758f8aa515d8f53a2e8eb7">0x33073c89...2e8eb7</a> &nbsp;|&nbsp; Stall: <a href="https://gnosis-chiado.blockscout.com/tx/0xf1608efb8079d0ff9b7fcc9c8b8c4539def0ca16a155befa257055ad78cf50bc">0xf1608efb...cf50bc</a></div>
+        </div>
+      </div>
+
+      <div style="margin-top:10px; padding:10px 12px; background:var(--surface-alt); border:1px solid var(--border-soft); border-radius:5px;">
+        <div class="card-kicker" style="margin-bottom:5px;">AUDIT REPORT CONTENTS (6 PAGES)</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px 12px; font-family:var(--font-mono); font-size:9.8px; color:var(--ink-2);">
+          <span><strong>01</strong> Executive Cover &amp; Proofs</span>
+          <span><strong>04</strong> Forensics &amp; Signer Runway</span>
+          <span><strong>02</strong> B1–B5 Matrix &amp; 0 Overlap</span>
+          <span><strong>05</strong> Pure-JS Crypto &amp; CF Budget</span>
+          <span><strong>03</strong> Upstream Go PR #144 Diff</span>
+          <span><strong>06</strong> Go/Fix Checklist &amp; Links</span>
+        </div>
+      </div>
+
+      <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border); display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:10px; color:var(--muted);">
+        <span>CHIADO BLK #24,382,455</span>
+        <span>GNOSIS BLK #49,695,109</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="cover-strip">
+    <div><strong>Bottom Line:</strong> Live integration testing exposed <strong>5 concrete developer-conversion blockers (B1–B5)</strong> across Chiado Staging, the Go API error middleware, README Event-Trigger docs, Swagger routing, and WASM Edge compatibility.</div>
+  </div>
+
+  <div class="slide-foot">
+    <span><strong>ShutterPulse</strong> · Independent Shutter API Production Readiness Suite</span>
+    <span>Slide <strong>01 / 06</strong></span>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 2: EXECUTIVE SUMMARY — 5 EMPIRICAL CONVERSION BLOCKERS (B1–B5)   -->
+<!-- ====================================================================== -->
+<section class="slide">
+  <div class="top-bar"></div>
+
+  <div class="slide-head">
+    <div>
+      <div class="eyebrow">02 · EXECUTIVE SUMMARY — EMPIRICAL DEFECT MATRIX</div>
+      <h2 class="slide-title">Five Live Developer-Conversion Blockers (B1–B5) &amp; Zero-Collision Scope</h2>
+    </div>
+    <div class="head-meta">
+      Scope: Active Chiado Staging API (not Nov 25 retired mempool set)<br>
+      Verified: 2026-12-09 06:00 UTC · 5/5 Reproducible
+    </div>
+  </div>
+
+  <div class="slide-body" style="justify-content:space-between;">
+    <table class="audit-table">
+      <thead>
+        <tr>
+          <th style="width:46px;">ID</th>
+          <th style="width:230px;">Subsystem &amp; Defect</th>
+          <th style="width:350px;">Live Empirical Finding</th>
+          <th style="width:350px;">ShutterPulse / Upstream Action Taken</th>
+          <th style="width:124px;">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="id-pill id-b1">B1</span></td>
+          <td>
+            <span class="td-strong">Chiado Staging API Key Release</span>
+            <span class="td-code">Active Staging API · Eon-16</span>
+          </td>
+          <td>Fresh registrations confirm on-chain (~632–652ms), yet keys remain <span class="mono">404</span> past unlock with intermittent <span class="mono">500</span> fallback keyper refusals (repro <span class="mono">#69</span>) &amp; <span class="mono">502</span> bursts.</td>
+          <td>Tracked hourly (<span class="mono">17 * * * *</span> + Worker dispatch) via real BLS12-381 Canary (<span class="mono">0xf1608efb</span>, <span class="mono">0xcb061cee</span>), <span class="mono">sla:daily:14d</span> CSV/JSON export &amp; private-IP scrubbing.</td>
+          <td><span class="badge b-crimson"><span class="dot dot-crimson"></span>Active Stall</span></td>
+        </tr>
+        <tr>
+          <td><span class="id-pill id-b2">B2</span></td>
+          <td>
+            <span class="td-strong">Multi-JSON HTTP 400 Crash</span>
+            <span class="td-code">/event/compile_trigger_def*</span>
+          </td>
+          <td>Invalid payloads emit 2–3 concatenated JSON objects back-to-back (<span class="mono">[{...}]{...}{...}</span>), crashing strict <span class="mono">JSON.parse()</span> &amp; <span class="mono">json.Unmarshal()</span> clients.</td>
+          <td>Fixed upstream in <a href="https://github.com/shutter-network/shutter-api/pull/144" class="mono">shutter-api#144</a> (<span class="mono">go test/vet/build</span> PASS); probed with tri-state <span class="mono">boolean|null</span> <span class="mono">5xx</span> detection (0 false-greens) &amp; <span class="mono">parseShutterApiError()</span>.</td>
+          <td><span class="badge b-amber"><span class="dot dot-amber"></span>PR #144 Open</span></td>
+        </tr>
+        <tr>
+          <td><span class="id-pill id-b3">B3</span></td>
+          <td>
+            <span class="td-strong">Broken README cURL Example</span>
+            <span class="td-code">shutter-api/README.md L177,187</span>
+          </td>
+          <td>Copy-pasted cURL uses invalid Solidity parameter order (<span class="mono">indexed from address</span>) and integer <span class="mono">"number": 25433</span> instead of string <span class="mono">"25433"</span>, directly triggering B2.</td>
+          <td>Fixed in <a href="https://github.com/shutter-network/shutter-api/pull/144" class="mono">PR #144</a> (verified <span class="mono">HTTP 200</span> RLP compile on live Chiado) + deterministic Solidity/JSON auto-fixer in Event-Trigger Studio.</td>
+          <td><span class="badge b-amber"><span class="dot dot-amber"></span>PR #144 Open</span></td>
+        </tr>
+        <tr>
+          <td><span class="id-pill id-b4">B4</span></td>
+          <td>
+            <span class="td-strong">Swagger /docs/ Route 404</span>
+            <span class="td-code">/docs -&gt; /docs/ -&gt; 404</span>
+          </td>
+          <td><span class="mono">GET /docs</span> returns <span class="mono">301</span> to <span class="mono">/docs/</span> which returns <span class="mono">HTTP 404</span>; only <span class="mono">/docs/index.html</span> returns <span class="mono">HTTP 200</span>, tripping first-time integrators.</td>
+          <td>Monitored every 15m (96/d) with tri-state <span class="mono">boolean|null</span> <span class="mono">5xx</span> inconclusive detection comparing <span class="mono">/docs/</span> vs <span class="mono">/docs/index.html</span> (zero false-greens during 502s).</td>
+          <td><span class="badge b-cobalt"><span class="dot dot-cobalt"></span>Tracked 15m</span></td>
+        </tr>
+        <tr>
+          <td><span class="id-pill id-b5">B5</span></td>
+          <td>
+            <span class="td-strong">shutter-sdk v0.0.2 Edge Crash</span>
+            <span class="td-code">src/crypto/get-blst.ts:26</span>
+          </td>
+          <td>Official SDK throws <span class="mono">Error("platform not supported.")</span> in Cloudflare Workers/Edge and requires manual <span class="mono">1,107 KB</span> unpacked <span class="mono">/blst.wasm</span> hosting.</td>
+          <td>Built <span class="mono">@shutterpulse/crypto</span>: <span class="mono">31.88 KB</span> gzip pure-JS <span class="mono">@noble/curves</span> passing <strong>18/18</strong> official SDK vectors + live Chiado Eon-16 interop.</td>
+          <td><span class="badge b-emerald"><span class="dot dot-emerald"></span>Mitigated</span></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div>
+      <div class="card-kicker" style="margin-bottom:6px;">ZERO-COLLISION VERIFICATION AGAINST ACTIVE SHUTTER ECOSYSTEM PRS &amp; TRACKS</div>
+      <div class="overlap-grid">
+        <div class="overlap-box">
+          <div class="overlap-head"><span>shutter-api#143 (tidelit4)</span><span class="badge b-emerald">0 LINES</span></div>
+          <div class="overlap-desc">Touches <span class="mono">README.md</span> L234–238, 260, 389. Our PR <span class="mono">#144</span> edits L177 &amp; L187 only (&gt;45 lines apart).</div>
+        </div>
+        <div class="overlap-box">
+          <div class="overlap-head"><span>shutter-api#141 (steven3002)</span><span class="badge b-emerald">0 FILES</span></div>
+          <div class="overlap-desc">Touches <span class="mono">common/config.go</span> &amp; <span class="mono">usecase/crypto.go</span> fallback logic. Zero file intersection.</div>
+        </div>
+        <div class="overlap-box">
+          <div class="overlap-head"><span>shutter-api#137 (jannikluhn)</span><span class="badge b-emerald">0 FILES</span></div>
+          <div class="overlap-desc">Touches <span class="mono">eventtrigger.go</span>, <span class="mono">metrics/*</span>, <span class="mono">watcher/*</span>. Zero file intersection.</div>
+        </div>
+        <div class="overlap-box">
+          <div class="overlap-head"><span>ShutterMCP #1</span><span class="badge b-emerald">0 SCOPE</span></div>
+          <div class="overlap-desc">Agent MCP wrapper track vs our independent SLA telemetry, Go fix, &amp; pure-JS crypto suite.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="slide-foot">
+    <span>Live API: <a href="https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev/api/overview">/api/overview</a> · 14d SLA Export: <a href="https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev/api/export/sla?format=csv">CSV</a> / <a href="https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev/api/export/sla?format=json">JSON</a></span>
+    <span>Slide <strong>02 / 06</strong></span>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 3: DEEP-DIVE UPSTREAM GO BUGFIX PR #144                          -->
+<!-- ====================================================================== -->
+<section class="slide">
+  <div class="top-bar"></div>
+
+  <div class="slide-head">
+    <div>
+      <div class="eyebrow">03 · UPSTREAM GO BUGFIX DEEP-DIVE — SHUTTER-NETWORK/SHUTTER-API#144</div>
+      <h2 class="slide-title">Fixing Unparseable Concatenated Multi-JSON HTTP 400s &amp; README cURL</h2>
+    </div>
+    <div class="head-meta">
+      PR: <a href="https://github.com/shutter-network/shutter-api/pull/144">shutter-network/shutter-api#144</a><br>
+      Base: <span class="mono">a175571</span> · Diff: 5 files (+227 / -12)
+    </div>
+  </div>
+
+  <div class="slide-body">
+    <div class="two-col-3">
+      <!-- Left: Exact Code Diffs -->
+      <div class="col-stack">
+        <div class="diff-box">
+          <div class="diff-head">
+            <span>1. internal/service/crypto.go — CompileEventTriggerDefinition (L380–394)</span>
+            <span class="badge b-amber">Missing return + double-write</span>
+          </div>
+          <div class="diff-pre"><span class="dl">      ctx.Error(err)</span><span class="dl dl-add">+     return // stop fall-through on ShouldBindJSON error</span><span class="dl">  }</span><span class="dl">  resp, errors := usecase.CompileEventTriggerDefinitionInternal(req)</span><span class="dl">  if len(errors) &gt; 0 {</span><span class="dl">      for _, err := range errors { ctx.Error(err) }</span><span class="dl dl-del">-     ctx.JSON(http.StatusBadRequest, ctx.Errors.JSON())</span><span class="dl dl-del">- } else {</span><span class="dl dl-del">-     ctx.JSON(http.StatusOK, resp)</span><span class="dl dl-add">+     return // delegate single JSON write to ErrorHandler</span><span class="dl">  }</span><span class="dl dl-add">+ ctx.JSON(http.StatusOK, resp)</span></div>
+        </div>
+
+        <div class="diff-box">
+          <div class="diff-head">
+            <span>2. internal/middleware/error.go — ErrorHandler (L11–29)</span>
+            <span class="badge b-cobalt">Written() guard + single emit</span>
+          </div>
+          <div class="diff-pre"><span class="dl">  ctx.Next()</span><span class="dl dl-del">- for _, err := range ctx.Errors { // appended 2-3 JSON bodies!</span><span class="dl dl-del">-     switch e := err.Err.(type) {</span><span class="dl dl-del">-     case *error.Http: ctx.AbortWithStatusJSON(e.StatusCode, e)</span><span class="dl dl-add">+ if len(ctx.Errors) == 0 || ctx.Writer.Written() { return }</span><span class="dl dl-add">+ switch e := ctx.Errors[0].Err.(type) {</span><span class="dl dl-add">+ case *error.Http:</span><span class="dl dl-add">+     if e != nil { ctx.AbortWithStatusJSON(e.StatusCode, e); return }</span><span class="dl dl-add">+ case error.Http:</span><span class="dl dl-add">+     ctx.AbortWithStatusJSON(e.StatusCode, e); return</span><span class="dl">  }</span><span class="dl dl-add">+ ctx.AbortWithStatusJSON(500, map[string]string{"message":"Service Unavailable"})</span></div>
+        </div>
+
+        <div class="diff-box">
+          <div class="diff-head">
+            <span>3. README.md — Section 1.B Event-Trigger cURL (L177 &amp; L187)</span>
+            <span class="badge b-emerald">0 overlap vs #143</span>
+          </div>
+          <div class="diff-pre"><span class="dl dl-del">- "eventSig": "Transfer(indexed from address, indexed to address, amount uint256)",</span><span class="dl dl-add">+ "eventSig": "event Transfer(address indexed from, address indexed to, uint256 amount)",</span><span class="dl dl-del">- "number": 25433</span><span class="dl dl-add">+ "number": "25433"</span></div>
+        </div>
+      </div>
+
+      <!-- Right: Live Reproduction + Verification -->
+      <div class="col-stack">
+        <div class="card">
+          <div class="card-title">
+            <span>BEFORE — Live Chiado Broken Triple-JSON (HTTP 400)</span>
+            <span class="badge b-crimson">JSON.parse() FAIL</span>
+          </div>
+          <div class="repro-pre repro-bad">[{"error":"description: unable to decode request body, JSON invalid, metadata: json: cannot unmarshal number into Go struct field EventArgument.arguments.number of type string"},{"error":"description: unable to parse event trigger definition, metadata: unexpected character 'a', ',' or ')' expected"}]{"description":"unable to decode request body, JSON invalid","statusCode":400}{"description":"unable to parse event trigger definition","statusCode":400}</div>
+          <div style="font-size:10.5px; color:var(--crimson-ink); margin-top:6px;">
+            Three root JSON payloads concatenated in one response stream — fails strict JSON parsers in JS/TS, Go, Python, and Rust SDKs.
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>AFTER — Fixed cURL on Live Chiado (HTTP 200 RLP)</span>
+            <span class="badge b-emerald">HTTP 200 OK</span>
+          </div>
+          <div class="repro-pre repro-ok">{"trigger_definition":"0x02f86e943465a347342b72bcf800abf814324ba4a803c32bf857e6c28080e205a0ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3efe6c28001e205a0000000000000000000000000456d9347342b72bcf800bbf117391ac2f807c6bfc8c28004c404826359"}</div>
+        </div>
+
+        <div class="card" style="flex:1;">
+          <div class="card-title">
+            <span>Local Go 1.24.11 Verification Suite</span>
+            <span class="badge b-emerald">ALL PASS</span>
+          </div>
+          <ul class="verify-list">
+            <li><span class="mono" style="font-size:10px;">go test ./internal/middleware ./internal/service</span><span class="badge b-emerald">PASS (+5 tests)</span></li>
+            <li><span class="mono" style="font-size:10px;">go test -short ./internal/... ./metrics/... ./watcher/...</span><span class="badge b-emerald">5/5 PKGS PASS</span></li>
+            <li><span class="mono" style="font-size:10px;">go vet ./... &amp;&amp; go build ./...</span><span class="badge b-emerald">EXIT 0</span></li>
+          </ul>
+          <div style="font-size:10.5px; color:var(--muted); margin-top:8px; line-height:1.4;">
+            New regression tests assert <span class="mono">json.Valid(w.Body.Bytes())</span> for malformed JSON, integer <span class="mono">number</span>, invalid <span class="mono">eventSig</span>, multi-error arrays, nil <span class="mono">*error.Http</span>, and pre-written responses.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="slide-foot">
+    <span>Upstream PR: <a href="https://github.com/shutter-network/shutter-api/pull/144">https://github.com/shutter-network/shutter-api/pull/144</a> (branch <span class="mono">fix/single-json-error-and-event-compile-docs</span>)</span>
+    <span>Slide <strong>03 / 06</strong></span>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 4: LIVE INCIDENT FORENSICS & RPC-ONLY SIGNER RUNWAY              -->
+<!-- ====================================================================== -->
+<section class="slide">
+  <div class="top-bar"></div>
+
+  <div class="slide-head">
+    <div>
+      <div class="eyebrow">04 · LIVE INCIDENT FORENSICS &amp; RPC-ONLY SIGNER RUNWAY</div>
+      <h2 class="slide-title">Chiado Eon-16 Key-Release Stall, #69 IP Scrubbing &amp; Zero-Quota Signer Watch</h2>
+    </div>
+    <div class="head-meta">
+      Live Feed: <a href="https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev/api/incidents">/api/incidents</a><br>
+      Snapshot: 2026-12-09 06:00:17 UTC
+    </div>
+  </div>
+
+  <div class="slide-body">
+    <div class="kpi-row">
+      <div class="kpi-card">
+        <div class="kpi-lbl">24h Chiado HTTP Uptime</div>
+        <div class="kpi-num" style="color:var(--amber-ink);">94.83%</div>
+        <div class="kpi-note">55/58 probes OK · 3× brief 502 bursts</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-lbl">Canary Register Latency</div>
+        <div class="kpi-num">632 / 652ms</div>
+        <div class="kpi-note">p50 / p95 · 2/2 txs confirmed on-chain</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-lbl">Chiado Signer Runway</div>
+        <div class="kpi-num" style="color:var(--emerald-ink);">3.7261 xDAI</div>
+        <div class="kpi-note">~79,515 regs left · Block #24,382,455</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-lbl">Mainnet Signer Runway</div>
+        <div class="kpi-num" style="color:var(--emerald-ink);">2.9669 xDAI</div>
+        <div class="kpi-note">~63,313 regs left · 0 Mainnet API calls</div>
+      </div>
+    </div>
+
+    <div class="two-col-4">
+      <!-- Left: Incident Forensics & IP Scrubbing -->
+      <div class="card" style="display:flex; flex-direction:column; justify-content:space-between;">
+        <div>
+          <div class="card-title">
+            <span>Live Incident Forensics (Caught Automatically by ShutterPulse)</span>
+            <span class="badge b-crimson">B1 ACTIVE</span>
+          </div>
+
+          <div class="inc-item">
+            <div class="inc-top">
+              <span>Chiado Eon-16 Key-Release Stall — Canary Run #1</span>
+              <span class="badge b-crimson">OPEN · 12-08 16:42Z</span>
+            </div>
+            <div class="inc-meta">
+              TX: <a href="https://gnosis-chiado.blockscout.com/tx/0xf1608efb8079d0ff9b7fcc9c8b8c4539def0ca16a155befa257055ad78cf50bc">0xf1608efb8079d0ff...cf50bc</a> · get_data 517ms · register 632ms · encrypt 142.3ms<br>
+              Failed at <span class="mono">poll_decryption_key</span>: 22 polls past unlock, 1× HTTP 5xx, last <span class="mono">HTTP 404: decryption key doesnt exist</span>
+            </div>
+          </div>
+
+          <div class="inc-item">
+            <div class="inc-top">
+              <span>Chiado Eon-16 Key-Release Stall — Canary Run #2</span>
+              <span class="badge b-crimson">OPEN · 12-09 01:35Z</span>
+            </div>
+            <div class="inc-meta">
+              TX: <a href="https://gnosis-chiado.blockscout.com/tx/0xcb061ceeadfa514925d497bfc2231fc7321bda9d2b009ab1de8a57e8f1dbec80">0xcb061ceeadfa5149...dbec80</a> · get_data 471ms · register 652ms · encrypt 139.2ms<br>
+              Failed at <span class="mono">poll_decryption_key</span>: 22 polls past unlock, <strong>3× HTTP 5xx</strong> fallback refusals, last <span class="mono">HTTP 404</span>
+            </div>
+          </div>
+
+          <div class="inc-item warn">
+            <div class="inc-top">
+              <span>Intermittent Chiado Upstream Gateway 502 Bursts (3× in 24h)</span>
+              <span class="badge b-amber">2 RESOLVED · 1 OPEN</span>
+            </div>
+            <div class="inc-meta">
+              Windows: 12-08 22:45–23:00Z (resolved), 12-09 04:15–04:30Z (resolved), 12-09 06:00Z (active).<br>
+              Tri-state <span class="mono">boolean|null</span> probing flags 502s <span class="mono">Inconclusive</span> (0 false-greens); healthy pulses confirm B2 &amp; B4.
+            </div>
+          </div>
+        </div>
+
+        <div class="scrub-box">
+          <div class="card-kicker" style="color:var(--cobalt-ink); margin-bottom:3px;">PRIVATE-IP SCRUBBING &amp; OWASP CSV SANITIZATION (SHUTTER-API#69)</div>
+          <div style="font-size:10.5px; line-height:1.4; color:var(--ink-2);">
+            <span class="mono">sanitizeErrorText()</span> strips <span class="mono">dial tcp</span>, RFC1918 IPv4, raw <span class="mono">IP:port</span> &amp; private IPv6 across Canary, KV &amp; <span class="mono">/api/export/sla</span> (<span class="mono">csvSafeCell</span> neutralizes formula injection). Zero raw IPs persisted.
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: RPC-Only Signer Runway -->
+      <div class="card" style="display:flex; flex-direction:column; justify-content:space-between; padding:12px 14px;">
+        <div>
+          <div class="card-title" style="margin-bottom:6px;">
+            <span>RPC-Only Signer xDAI Runway</span>
+            <span class="badge b-emerald">0 API QUOTA</span>
+          </div>
+          <div style="font-size:10.6px; color:var(--muted); line-height:1.38; margin-bottom:8px;">
+            Polled every 15m strictly via free public JSON-RPC (<span class="mono">eth_getBalance</span> + <span class="mono">eth_gasPrice</span>) at <span class="mono">46,860</span> gas/reg with a <strong>1 Gwei</strong> floor so sub-gwei testnet baseFee cannot inflate runway estimates.
+          </div>
+
+          <div class="signer-card">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:12.5px;">Chiado Staging Signer</strong>
+              <span class="badge b-emerald">HEALTHY</span>
+            </div>
+            <div class="mono" style="font-size:9.5px; color:var(--muted); margin-top:2px;">0xd150bbf86C686de1a25820A94c2C2397e0bC54ab</div>
+            <div class="bar-track"><div class="bar-fill" style="width:93%; background:var(--emerald);"></div></div>
+            <div style="display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:10px;">
+              <span><strong>3.7261 xDAI</strong> (~79.5K regs)</span>
+              <span style="color:var(--muted);">RPC 102ms</span>
+            </div>
+          </div>
+
+          <div class="signer-card">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:12.5px;">Gnosis Mainnet Signer</strong>
+              <span class="badge b-emerald">HEALTHY</span>
+            </div>
+            <div class="mono" style="font-size:9.5px; color:var(--muted); margin-top:2px;">0x228DefCF37Da29475F0EE2B9E4dfAeDc3b0746bc</div>
+            <div class="bar-track"><div class="bar-fill" style="width:74%; background:var(--cobalt);"></div></div>
+            <div style="display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:10px;">
+              <span><strong>2.9669 xDAI</strong> (~63.3K regs)</span>
+              <span style="color:var(--muted);">RPC 273ms</span>
+            </div>
+          </div>
+
+          <div class="signer-card" style="margin-bottom:0; background:var(--surface-alt);">
+            <div class="card-kicker" style="margin-bottom:4px;">RUNWAY ESTIMATION MODEL &amp; ON-CHAIN ANCHORS</div>
+            <div class="mono" style="font-size:9.6px; color:var(--ink-2); line-height:1.48;">
+              regs = floor(balanceWei / (46,860 × max(gasPrice, 1 Gwei)))<br>
+              Chiado Blk #24,382,455 · Mainnet Blk #49,695,109
+            </div>
+          </div>
+        </div>
+
+        <div class="card-muted" style="border:1px solid var(--emerald-bd); padding:9px 12px;">
+          <div class="card-kicker" style="color:var(--emerald-ink); margin-bottom:3px;">ALERT THRESHOLDS &amp; QUOTA GUARD</div>
+          <div style="font-size:10.3px; line-height:1.38; color:var(--ink-2);">
+            • <strong>Warning:</strong> &lt;0.50 xDAI (~10.7K regs) &nbsp;|&nbsp; <strong>Critical:</strong> &lt;0.10 xDAI (~2.1K regs)<br>
+            • <strong>Mainnet Protection:</strong> <span class="mono">shutter-api.shutter.network</span> is <strong>never</strong> called by automated probes or canaries — preserving 100% of free-tier Mainnet quota.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="slide-foot">
+    <span>14d SLA Export: <a href="https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev/api/export/sla?format=csv">/api/export/sla?format=csv</a> · <a href="https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev/api/export/sla?format=json">JSON</a> · <a href="https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev/api/history?hours=24">/api/history?hours=24</a></span>
+    <span>Slide <strong>04 / 06</strong></span>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 5: PURE-JS BLS12-381 ENGINE & CF WORKERS 10ms CPU ARCHITECTURE   -->
+<!-- ====================================================================== -->
+<section class="slide">
+  <div class="top-bar"></div>
+
+  <div class="slide-head">
+    <div>
+      <div class="eyebrow">05 · UNIVERSAL PURE-JS BLS12-381 ENGINE &amp; EDGE FREE-TIER ARCHITECTURE</div>
+      <h2 class="slide-title">Eliminating the 1.1 MB WASM Edge Blocker (B5) Under Cloudflare Free-Tier Caps</h2>
+    </div>
+    <div class="head-meta">
+      Engine: <span class="mono">@shutterpulse/crypto</span> (<span class="mono">@noble/curves</span>)<br>
+      Worker: <span class="mono">16.31 KB</span> gz (&lt;20 KB cap) · 0 BLS · &lt;2ms CPU
+    </div>
+  </div>
+
+  <div class="slide-body">
+    <div class="two-col-5">
+      <!-- Left: SDK vs Pure-JS Comparison -->
+      <div class="card" style="display:flex; flex-direction:column; justify-content:space-between;">
+        <div>
+          <div class="card-title">
+            <span>BLS12-381 Footprint &amp; Runtime Compatibility</span>
+            <span class="badge b-emerald">97.1% SMALLER</span>
+          </div>
+
+          <!-- Inline SVG crisp footprint comparison chart -->
+          <svg viewBox="0 0 540 94" width="100%" height="94" style="display:block; margin-bottom:8px;" role="img" aria-label="Bundle size comparison between shutter-sdk WASM and shutterpulse pure-JS">
+            <rect x="0" y="0" width="540" height="94" rx="4" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+            <text x="12" y="21" fill="#334155" font-size="10" font-weight="600" font-family="'Geist', sans-serif">@shutter-network/shutter-sdk v0.0.2 (blst.wasm + glue, unpacked)</text>
+            <rect x="12" y="28" width="430" height="16" rx="3" fill="#fecaca" stroke="#dc2626" stroke-width="1"/>
+            <text x="450" y="40" fill="#b91c1c" font-size="10.5" font-weight="700" font-family="'Geist Mono', monospace">1,107 KB</text>
+
+            <text x="12" y="63" fill="#0f172a" font-size="10" font-weight="600" font-family="'Geist', sans-serif">@shutterpulse/crypto (pure-JS @noble/curves/bls12-381, gzipped)</text>
+            <rect x="12" y="70" width="22" height="16" rx="3" fill="#059669"/>
+            <text x="42" y="82" fill="#047857" font-size="10.5" font-weight="700" font-family="'Geist Mono', monospace">31.88 KB gzip (0 WASM · works in Browser, Node 20+, Edge)</text>
+          </svg>
+
+          <table class="cmp-table">
+            <thead>
+              <tr>
+                <th style="width:128px;">Dimension</th>
+                <th>shutter-sdk v0.0.2</th>
+                <th>@shutterpulse/crypto</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Edge / Workers</strong></td>
+                <td style="color:var(--crimson-ink);">Throws <span class="mono">"platform not supported."</span></td>
+                <td style="color:var(--emerald-ink);"><strong>Runs universally</strong> (0 native bindings)</td>
+              </tr>
+              <tr>
+                <td><strong>Asset Hosting</strong></td>
+                <td>Manual <span class="mono">/blst.wasm</span> + <span class="mono">/blst.js</span> copy</td>
+                <td>Zero static WASM config or polyfills</td>
+              </tr>
+              <tr>
+                <td><strong>SDK Vectors</strong></td>
+                <td>Reference 18 official vectors</td>
+                <td><strong>18/18 byte-for-byte PASS</strong> (23 tests)</td>
+              </tr>
+              <tr>
+                <td><strong>Live Chiado Proof</strong></td>
+                <td>—</td>
+                <td>Eon-16 <a href="https://gnosis-chiado.blockscout.com/tx/0x33073c89101e33f2cb6e807e4a5bf3800c6e406a03758f8aa515d8f53a2e8eb7" class="mono">tx 0x33073c89</a> + <span class="mono">/decrypt_commitment</span></td>
+              </tr>
+              <tr>
+                <td><strong>Encrypt Speed</strong></td>
+                <td>WASM init + ~10ms</td>
+                <td>~13–35ms browser · ~139ms cold CI</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card-muted" style="font-size:10.5px; color:var(--ink-2); line-height:1.4; margin-top:8px;">
+          <strong>Zero Server Trust:</strong> All plaintext encryption &amp; decryption runs strictly inside the user's browser workbench or GH Actions canary runner — never touching Cloudflare Worker memory.
+        </div>
+      </div>
+
+      <!-- Right: Hybrid CF Workers 10ms CPU & <=380 KV Writes/Day Budget -->
+      <div class="card" style="display:flex; flex-direction:column; justify-content:space-between;">
+        <div>
+          <div class="card-title">
+            <span>Zero-Cost Cloudflare Free-Tier Operating Budget</span>
+            <span class="badge b-cobalt">&lt;2MS CPU</span>
+          </div>
+          <div style="font-size:11px; color:var(--muted); line-height:1.42; margin-bottom:12px;">
+            Pairing operations on BLS12-381 can breach Cloudflare's <strong>10ms CPU</strong> free-tier cap. ShutterPulse isolates all cryptography off the Worker, enforced in CI by <span class="mono">check-bundle.mjs</span>.
+          </div>
+
+          <div class="budget-row">
+            <div class="budget-head">
+              <strong>Worker Gzipped Bundle</strong>
+              <span>16.31 KB / 20 KB CI cap (81.6%)</span>
+            </div>
+            <div class="bar-track"><div class="bar-fill" style="width:81.6%; background:var(--cobalt);"></div></div>
+            <div class="mono" style="font-size:9.5px; color:var(--muted);">49.75 KB raw · 9 bundled modules · 0 @noble/curves or blst imports</div>
+          </div>
+
+          <div class="budget-row">
+            <div class="budget-head">
+              <strong>Worker CPU Time / Request</strong>
+              <span>&lt; 2 ms / 10 ms Free-Tier Cap (&lt;20%)</span>
+            </div>
+            <div class="bar-track"><div class="bar-fill" style="width:18%; background:var(--emerald);"></div></div>
+            <div class="mono" style="font-size:9.5px; color:var(--muted);">Pure fetch + JSON/CSV export + tri-state 5xx + KV reads/writes</div>
+          </div>
+
+          <div class="budget-row" style="margin-bottom:14px;">
+            <div class="budget-head">
+              <strong>SHUTTERPULSE_KV Writes / Day</strong>
+              <span>&lt;= 380 / 1,000 Free-Tier Cap (&gt;62% free)</span>
+            </div>
+            <div class="bar-track" style="display:flex; gap:2px; background:#e2e8f0;">
+              <div style="width:28.8%; height:100%; background:#2563eb;" title="288 Cron incl. sla:daily:14d"></div>
+              <div style="width:7.2%; height:100%; background:#059669;" title="72 Hourly Canary"></div>
+              <div style="width:2.0%; height:100%; background:#d97706;" title="<=20 incidents"></div>
+            </div>
+            <div class="mono" style="font-size:9.5px; color:var(--muted); display:flex; gap:10px; flex-wrap:wrap; margin-top:4px;">
+              <span><span style="color:#2563eb;">■</span> 288 Cron (96×3 incl. sla:daily:14d)</span>
+              <span><span style="color:#059669;">■</span> 72 Canary (24×3)</span>
+              <span><span style="color:#d97706;">■</span> &lt;=20 Incidents</span>
+            </div>
+          </div>
+
+          <div class="budget-row" style="margin-bottom:14px;">
+            <div class="budget-head">
+              <strong>GitHub Actions E2E Canary</strong>
+              <span>$0 / month (Public Repo Unlimited)</span>
+            </div>
+            <div class="bar-track"><div class="bar-fill" style="width:100%; background:var(--emerald-bg); border:1px solid var(--emerald-bd);"></div></div>
+            <div class="mono" style="font-size:9.5px; color:var(--emerald-ink);">Hourly 17 * * * * (24/d) + secret-guarded Worker backup dispatch</div>
+          </div>
+
+          <div class="card-muted" style="font-size:10.5px; color:var(--ink-2); line-height:1.45;">
+            <strong>v1.2 Edge Guarantees:</strong> <span class="mono">sla:daily:14d</span> powers public <span class="mono">GET /api/export/sla?format=csv|json</span> (OWASP CSV + IP redaction) &amp; tri-state <span class="mono">5xx</span> probing at strictly <strong>$0/month</strong>.
+          </div>
+        </div>
+
+        <div class="card-muted" style="border:1px solid var(--cobalt-bd); margin-top:8px;">
+          <div class="card-kicker" style="color:var(--cobalt-ink);">WORKSPACE TEST &amp; BUNDLE INTEGRITY</div>
+          <div class="mono" style="font-size:10.5px; color:var(--ink); line-height:1.45;">
+            npm run test:all → <strong>46 / 46 PASS</strong> (23 crypto + 11 shared + 12 worker)<br>
+            npm run check:bundle → <strong>PASS</strong> (16.31 KB gz / 20 KB cap, 9 modules, 0 BLS)
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="slide-foot">
+    <span>Architecture Blueprint: <span class="mono">docs/architecture.svg</span> · Bundle guard: <span class="mono">apps/worker/scripts/check-bundle.mjs</span></span>
+    <span>Slide <strong>05 / 06</strong></span>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 6: DECISION CHECKLIST, HONEST LIMITATIONS & VERIFICATION LINKS   -->
+<!-- ====================================================================== -->
+<section class="slide">
+  <div class="top-bar"></div>
+
+  <div class="slide-head">
+    <div>
+      <div class="eyebrow">06 · DECISION CHECKLIST, HONEST LIMITATIONS &amp; VERIFICATION LEDGER</div>
+      <h2 class="slide-title">Mainnet Event-Trigger Launch Checklist, Disclosures &amp; Evidence Links</h2>
+    </div>
+    <div class="head-meta">
+      Workstream 2 · Retroactive Grant: $2,000 USD<br>
+      Zero COI · MIT Open-Source
+    </div>
+  </div>
+
+  <div class="slide-body">
+    <div class="two-col-6">
+      <!-- Left: Go/Fix Checklist + Honest Limitations -->
+      <div class="col-stack">
+        <div class="card">
+          <div class="card-title">
+            <span>Go / Fix Checklist for Brainbot &amp; Migrating dApp Teams</span>
+            <span class="badge b-cobalt">4 ACTIONS</span>
+          </div>
+
+          <div class="check-item">
+            <span class="check-num" style="background:var(--amber);">01</span>
+            <div class="check-txt"><strong>[Merge Ready — Brainbot]</strong> Review &amp; merge <a href="https://github.com/shutter-network/shutter-api/pull/144" class="mono">shutter-api#144</a> to guarantee single-object <span class="mono">json.Valid</span> HTTP 400 errors (B2) and working Event-Trigger README cURL (B3).</div>
+          </div>
+
+          <div class="check-item">
+            <span class="check-num" style="background:var(--crimson);">02</span>
+            <div class="check-txt"><strong>[Ops Action — Staging Keyper Team]</strong> Restore <strong>active Chiado Staging API</strong> Eon-16 key release (B1; distinct from Nov 25 retired encrypted-mempool keypers) &amp; resolve <span class="mono">500</span>/<span class="mono">502</span> refusals (<span class="mono">#69</span>). Hourly Canary + <span class="mono">/api/export/sla</span> auto-record recovery.</div>
+          </div>
+
+          <div class="check-item">
+            <span class="check-num" style="background:var(--cobalt);">03</span>
+            <div class="check-txt"><strong>[Quick Win — API Router]</strong> Serve Swagger index at <span class="mono">/docs/</span> (or redirect <span class="mono">/docs</span> directly to <span class="mono">/docs/index.html</span>) to remove first-visit 404 friction (B4).</div>
+          </div>
+
+          <div class="check-item">
+            <span class="check-num" style="background:var(--emerald);">04</span>
+            <div class="check-txt"><strong>[Adopt Now — dApp Teams]</strong> Preflight Event-Trigger payloads in ShutterPulse Studio and use <span class="mono">@shutterpulse/crypto</span> (<span class="mono">31.88 KB</span> pure-JS) in Edge/Workers or zero-WASM browsers (B5).</div>
+          </div>
+        </div>
+
+        <div class="card-muted" style="flex:1; display:flex; flex-direction:column; justify-content:space-between;">
+          <div>
+            <div class="card-kicker" style="color:var(--ink);">HONEST LIMITATIONS &amp; SCOPE BOUNDARIES</div>
+            <ul class="lim-list">
+              <li><strong>PR #144 Status:</strong> Open and awaiting Brainbot maintainer review/merge; Docker/testcontainers <span class="mono">tests/integration</span> were not executed locally (all 5 Go unit packages, <span class="mono">go vet</span>, and <span class="mono">go build</span> passed).</li>
+              <li><strong>Mainnet Write Boundary:</strong> Automated E2E crypto writes intentionally target Chiado Staging only to protect Gnosis Mainnet free-tier rate limits; Mainnet monitoring is strictly RPC-only.</li>
+              <li><strong>Staging Scope &amp; Recovery Dependency:</strong> Monitored keypers are the <strong>active Chiado Staging Shutter API</strong> set (distinct from the Nov 25 retired encrypted-mempool keypers); recovery depends on Staging operators.</li>
+            </ul>
+          </div>
+          <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border); font-family:var(--font-mono); font-size:9.5px; color:var(--muted);">
+            AUDIT DISCIPLINE: Verified live against /api/overview, /api/export/sla, 46/46 tests &amp; Go runs.
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Clickable Evidence Links + Disclosure + Payout -->
+      <div class="col-stack" style="justify-content:space-between;">
+        <div class="card">
+          <div class="card-title">
+            <span>Clickable Verification Links</span>
+            <span class="badge b-emerald">LIVE PROOFS</span>
+          </div>
+          <table class="link-table">
+            <tr>
+              <td class="link-lbl">Live App &amp; SLA</td>
+              <td class="link-url"><a href="https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev">shutterpulse.quiet-ledger-27a12e8884b5.workers.dev</a> · <a href="https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev/api/export/sla?format=csv" style="white-space:nowrap;">CSV</a> · <a href="https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev/api/export/sla?format=json" style="white-space:nowrap;">JSON</a></td>
+            </tr>
+            <tr>
+              <td class="link-lbl">MIT Repository</td>
+              <td class="link-url"><a href="https://github.com/janitestkr-collab/shutterpulse">https://github.com/janitestkr-collab/shutterpulse</a></td>
+            </tr>
+            <tr>
+              <td class="link-lbl">Upstream Go PR</td>
+              <td class="link-url"><a href="https://github.com/shutter-network/shutter-api/pull/144">https://github.com/shutter-network/shutter-api/pull/144</a></td>
+            </tr>
+            <tr>
+              <td class="link-lbl">Canary Actions</td>
+              <td class="link-url"><a href="https://github.com/janitestkr-collab/shutterpulse/actions/workflows/canary.yml">github.com/janitestkr-collab/shutterpulse/.../canary.yml</a></td>
+            </tr>
+            <tr>
+              <td class="link-lbl">Chiado Interop TX</td>
+              <td class="link-url"><a href="https://gnosis-chiado.blockscout.com/tx/0x33073c89101e33f2cb6e807e4a5bf3800c6e406a03758f8aa515d8f53a2e8eb7">gnosis-chiado.blockscout.com/tx/0x33073c89...2e8eb7</a></td>
+            </tr>
+            <tr>
+              <td class="link-lbl">Canary #1 Stall TX</td>
+              <td class="link-url"><a href="https://gnosis-chiado.blockscout.com/tx/0xf1608efb8079d0ff9b7fcc9c8b8c4539def0ca16a155befa257055ad78cf50bc">gnosis-chiado.blockscout.com/tx/0xf1608efb...cf50bc</a></td>
+            </tr>
+            <tr>
+              <td class="link-lbl">Canary #2 Stall TX</td>
+              <td class="link-url"><a href="https://gnosis-chiado.blockscout.com/tx/0xcb061ceeadfa514925d497bfc2231fc7321bda9d2b009ab1de8a57e8f1dbec80">gnosis-chiado.blockscout.com/tx/0xcb061cee...dbec80</a></td>
+            </tr>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="card-kicker">ZERO-COI &amp; AI-ASSISTED ENGINEERING DISCLOSURE</div>
+          <div style="font-size:10.5px; line-height:1.45; color:var(--ink-2);">
+            Built by <strong>Quiet Ledger</strong> (<span class="mono">janitestkr-collab</span>) using AI coding assistants for scaffolding, test generation, and drafting under direct human direction. Every cryptographic vector (<span class="mono">18/18</span>), workspace test (<span class="mono">46/46</span>), Go unit/vet/build run, and live Chiado transaction was independently executed and verified. <strong>0 SHU held</strong> · <strong>$0 prior Shutter DAO/Brainbot compensation</strong> · <strong>0 overlap</strong> with <span class="mono">#143</span>/<span class="mono">#141</span>/<span class="mono">#137</span>/<span class="mono">ShutterMCP#1</span>.
+          </div>
+        </div>
+
+        <div class="card-muted" style="padding:9px 12px;">
+          <div class="card-kicker" style="margin-bottom:3px;">ROUND 2 CONTINUITY &amp; EVIDENCE SCHEDULE</div>
+          <div style="font-size:10.2px; line-height:1.42; color:var(--ink-2);">
+            <strong>Dec 9–20:</strong> Continuous 15m Worker + hourly (<span class="mono">17 * * * *</span>) Canary &amp; 14d CSV/JSON rollup &nbsp;·&nbsp; <strong>Dec 13–14:</strong> Discourse WIP review &nbsp;·&nbsp; <strong>Dec 20:</strong> Final R2 filing (&lt;=550 words, before Dec 21 23:59 UTC).
+          </div>
+        </div>
+
+        <div class="payout-bar" style="font-size:9.3px;">
+          <div><strong>GRANT ASK:</strong> $2,000 USD ($450 PR#144 · $600 Canary/SLA · $600 Crypto/Studio · $350 Audit)</div>
+          <div><strong>ETH MAINNET PAYOUT:</strong> 0xb1b48f550a7E1Fbf618379f4C8eC4642bF953586 (USDC + SHU · WS2)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="slide-foot">
+    <span><strong>ShutterPulse Conversion Audit</strong> · Shutter DAO 0x36 Impact Pilot Round 2</span>
+    <span>Slide <strong>06 / 06</strong></span>
+  </div>
+</section>
+
+</body>
+</html>
