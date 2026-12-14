@@ -12,7 +12,7 @@ import type {
  * Verified Stage-2 Chiado Eon-16 cryptographic interoperability proof.
  * Real live Chiado Eon-16 eon_key, on-chain registered identity, tx hash, and keyper-released decryption_key.
  * Because BLS12-381 IBE is identity-bound, any plaintext encrypted locally to this identity + eon_key
- * decrypts byte-for-byte with this keyper-released decryption_key — even during a live key-release stall.
+ * decrypts byte-for-byte with this keyper-released decryption_key, even during a live key-release stall.
  */
 export const HISTORICAL_CHIADO_EON16_PROOF = {
   network: 'chiado' as const,
@@ -42,7 +42,7 @@ export const EVENT_STUDIO_PRESETS: readonly EventStudioPreset[] = [
     label: 'Broken Official README Example',
     badge: 'Catches B2 + B3',
     badgeTone: 'danger',
-    description: 'shutter-api README L177/187 — triggers B2 & B3.',
+    description: 'shutter-api README L177/187 triggers B2 and B3.',
     rawJson: JSON.stringify(
       {
         contract: '0x3465a347342B72BCf800aBf814324ba4a803c32b',
@@ -69,7 +69,7 @@ export const EVENT_STUDIO_PRESETS: readonly EventStudioPreset[] = [
     label: 'Valid ERC-20 Transfer Threshold',
     badge: 'Compile-Ready',
     badgeTone: 'success',
-    description: 'Canonical signature + string uint256 — compiles cleanly.',
+    description: 'Canonical signature + string uint256 compiles cleanly.',
     rawJson: JSON.stringify(
       {
         contract: '0x3465a347342B72BCf800aBf814324ba4a803c32b',
@@ -118,7 +118,7 @@ export const EVENT_STUDIO_PRESETS: readonly EventStudioPreset[] = [
 /**
  * Honest empirical Stage-2 baseline fixture used ONLY if /api/* is unreachable
  * (e.g. standalone static bundle preview without Worker mounted).
- * Clearly badged in the UI as "Offline Baseline Snapshot" — never mislabeled as live.
+ * Clearly badged in the UI as "Offline Baseline Snapshot", never mislabeled as live.
  */
 export function buildEmpiricalFallbackData(): {
   overview: OverviewResponseData;

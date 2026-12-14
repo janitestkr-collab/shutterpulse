@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import {
   AlertTriangle,
   Bug,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Play,
   Wand2,
@@ -116,27 +117,23 @@ export function EventStudioTab() {
     return [
       {
         id: 'curl',
-        label: 'cURL (Validated Compile)',
-        code: `# Note: /api/event/compile_trigger_definition returns { "trigger_definition": "0x..." }
-# at the top level (no "message" wrapper!).
+        label: 'cURL',
+        code: `# /api/event/compile_trigger_definition returns { "trigger_definition": "0x..." }
 curl -sS -X POST "${SHUTTER_NETWORKS.chiado.apiBase}/event/compile_trigger_definition" \\
   -H "Content-Type: application/json" \\
   -d '${escapedSingle}' | jq .`,
       },
       {
         id: 'ts',
-        label: 'TypeScript (B2-Safe Client)',
+        label: 'TypeScript (B2-Safe)',
         code: `import { parseShutterApiError, validateEventTrigger } from '@shutterpulse/shared';
 
 const payload = ${snippetJson};
-
-// 1. Catch README/type pitfalls locally before spending a round-trip
 const preflight = validateEventTrigger(payload);
 if (!preflight.valid) {
   throw new Error(preflight.issues.map((i) => \`\${i.code}: \${i.message}\`).join('; '));
 }
 
-// 2. Compile on Chiado Staging and safely handle B2 multi-JSON 400 errors
 const resp = await fetch('${SHUTTER_NETWORKS.chiado.apiBase}/event/compile_trigger_definition', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
@@ -157,7 +154,6 @@ const { trigger_definition } = JSON.parse(rawText) as { trigger_definition: stri
   const warningCount = validation ? validation.issues.filter((i) => i.severity === 'warning').length : 0;
   const canAutoFix = Boolean(validation && validation.autoFixed && validation.fixedPayload);
 
-  // Measure native JSON.parse failure text when B2 multi-JSON triggers
   const nativeJsonParseError = useMemo(() => {
     if (!compileResult?.parsed_error?.is_malformed_multi_json) return null;
     try {
@@ -169,322 +165,322 @@ const { trigger_definition } = JSON.parse(rawText) as { trigger_definition: stri
   }, [compileResult]);
 
   return (
-    <div className="view-stack">
-      {/* Header */}
-      <section className="panel" aria-labelledby="event-studio-heading">
-        <div className="panel-header" style={{ marginBottom: 0 }}>
-          <div>
-            <h1 id="event-studio-heading" className="section-heading">
-              Event-Trigger Preflight Studio &amp; Live Chiado Compiler
-            </h1>
-            <p className="section-desc">
-              Deterministic Solidity trigger linter &amp; auto-fixer catching B2 multi-JSON 400s and B3 README bugs.
-            </p>
-          </div>
-          <div className="btn-row">
-            <StatusBadge tone="info" label="Chiado Staging Event API" />
-            <StatusBadge tone="ok" label="B2 Multi-JSON Safe Parser" icon="shield" />
-          </div>
-        </div>
-      </section>
-
-      {/* 3 Instant Presets */}
-      <section className="panel" aria-labelledby="presets-heading">
-        <div className="panel-header" style={{ marginBottom: '10px' }}>
-          <h2 id="presets-heading" className="panel-title">
-            Instant Diagnostic Presets
-          </h2>
-        </div>
-
-        <div className="preset-grid" role="group" aria-label="Event-trigger presets">
-          {EVENT_STUDIO_PRESETS.map((preset) => {
-            const active = selectedPresetId === preset.id;
-            const isAutoFixedReady =
-              active &&
-              preset.badgeTone !== 'success' &&
-              Boolean(validation?.valid) &&
-              autoFixedPresetId === preset.id;
-            const isManuallyFixedReady =
-              active &&
-              preset.badgeTone !== 'success' &&
-              Boolean(validation?.valid) &&
-              autoFixedPresetId !== preset.id &&
-              rawJson !== preset.rawJson;
-            const tone =
-              isAutoFixedReady || isManuallyFixedReady
-                ? 'ok'
-                : preset.badgeTone === 'danger'
-                  ? 'err'
-                  : preset.badgeTone === 'success'
-                    ? 'ok'
-                    : 'warn';
-            const badgeLabel = isAutoFixedReady
-              ? 'Auto-Fixed · Ready'
-              : isManuallyFixedReady
-                ? 'Edited · Ready'
-                : preset.badge;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                className="preset-btn"
-                aria-pressed={active}
-                onClick={() => handleSelectPreset(preset)}
-              >
-                <div className="preset-head">
-                  <span className="preset-title">{preset.label}</span>
-                  <StatusBadge tone={tone} label={badgeLabel} />
-                </div>
-                <span className="preset-desc">{preset.description}</span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Split Editor + Live Preflight Diagnostics */}
-      <section className="grid-split-wide" aria-label="Event-trigger JSON editor and preflight diagnostics">
-        {/* Left: Editable JSON + Action Bar */}
-        <div className="panel">
-          <div className="panel-header">
+    <div>
+      {/* 1. Title Band */}
+      <section className="band-compact band-tinted" aria-labelledby="event-studio-heading">
+        <div className="container">
+          <div className="page-title-row">
             <div>
-              <h2 className="panel-title">Trigger Compile Request Payload</h2>
-              <p className="panel-subtitle">Live keystroke validation</p>
+              <h1 id="event-studio-heading" className="section-heading">
+                Event-Trigger Preflight Studio
+              </h1>
+              <p className="section-desc">
+                Deterministic Solidity trigger linter and auto-fixer catching B2 multi-JSON 400s and B3 README bugs on Chiado.
+              </p>
+            </div>
+            <div className="btn-row">
+              <StatusBadge tone="neutral" label="Chiado Staging Event API" />
+              <StatusBadge tone="ok" label="B2 Multi-JSON Safe Parser" icon="shield" />
             </div>
           </div>
+        </div>
+      </section>
 
-          <div className="view-stack" style={{ gap: '12px' }}>
-            <div className="field">
-              <label htmlFor="event-json-editor" className="field-label">
-                <span>POST /api/event/compile_trigger_definition body</span>
-              </label>
-              <textarea
-                id="event-json-editor"
-                className="textarea code-editor"
-                value={rawJson}
-                onChange={(e) => setRawJson(e.target.value)}
-                spellCheck={false}
-              />
-            </div>
-
-            {editorParsed.parseError && (
-              <div className="callout callout-err" role="alert">
-                <div className="callout-body mono">JSON Syntax Error: {editorParsed.parseError}</div>
-              </div>
-            )}
-
-            <div className="btn-row">
-              {canAutoFix && (
-                <button type="button" className="btn btn-ok" onClick={handleAutoFixAll}>
-                  <Wand2 size={15} aria-hidden="true" />
-                  <span>Auto-Fix All Issues</span>
+      {/* 2. Instant Diagnostic Presets Strip */}
+      <section className="band-flush" aria-label="Event-trigger presets">
+        <div className="container">
+          <div className="preset-strip" role="group" aria-label="Event-trigger diagnostic presets">
+            {EVENT_STUDIO_PRESETS.map((preset) => {
+              const active = selectedPresetId === preset.id;
+              const isAutoFixedReady =
+                active &&
+                preset.badgeTone !== 'success' &&
+                Boolean(validation?.valid) &&
+                autoFixedPresetId === preset.id;
+              const isManuallyFixedReady =
+                active &&
+                preset.badgeTone !== 'success' &&
+                Boolean(validation?.valid) &&
+                autoFixedPresetId !== preset.id &&
+                rawJson !== preset.rawJson;
+              const tone =
+                isAutoFixedReady || isManuallyFixedReady
+                  ? 'ok'
+                  : preset.badgeTone === 'danger'
+                    ? 'err'
+                    : preset.badgeTone === 'success'
+                      ? 'ok'
+                      : 'warn';
+              const badgeLabel = isAutoFixedReady
+                ? 'Auto-Fixed Ready'
+                : isManuallyFixedReady
+                  ? 'Edited Ready'
+                  : preset.badge;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="preset-btn"
+                  aria-pressed={active}
+                  onClick={() => handleSelectPreset(preset)}
+                >
+                  <div className="preset-head">
+                    <span className="preset-title">{preset.label}</span>
+                    <StatusBadge tone={tone} label={badgeLabel} />
+                  </div>
+                  <span className="preset-desc">{preset.description}</span>
                 </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* 3. Hairline 2-Column Split: JSON Editor | Preflight Diagnostics */}
+      <section className="band-flush" aria-label="Event-trigger JSON editor and preflight diagnostics">
+        <div className="container">
+          <div className="split-2-hairline">
+            {/* Left: Payload Editor */}
+            <div className="split-col-left">
+              <div className="callout-head">
+                <div>
+                  <h2 className="sub-heading">Trigger Compile Request Payload</h2>
+                  <p className="section-desc">Live keystroke validation against Chiado schema</p>
+                </div>
+              </div>
+
+              <div className="field">
+                <label htmlFor="event-json-editor" className="field-label">
+                  <span className="mono">POST /api/event/compile_trigger_definition</span>
+                </label>
+                <textarea
+                  id="event-json-editor"
+                  className="textarea code-editor"
+                  style={{ minHeight: '230px' }}
+                  value={rawJson}
+                  onChange={(e) => setRawJson(e.target.value)}
+                  spellCheck={false}
+                />
+              </div>
+
+              {editorParsed.parseError && (
+                <div className="callout callout-err" role="alert">
+                  <div className="callout-body mono">JSON Syntax Error: {editorParsed.parseError}</div>
+                </div>
               )}
 
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => void handleLiveCompile({ forceBrokenB2: false })}
-                disabled={compiling || Boolean(editorParsed.parseError)}
-              >
-                <Play size={15} aria-hidden="true" />
-                <span>{compiling && !b2DemoMode ? 'Compiling…' : 'Compile on Chiado'}</span>
-              </button>
+              <div className="btn-row">
+                {canAutoFix && (
+                  <button type="button" className="btn btn-ok" onClick={handleAutoFixAll}>
+                    <Wand2 size={14} aria-hidden="true" />
+                    <span>Auto-Fix All Issues</span>
+                  </button>
+                )}
 
-              <button
-                type="button"
-                className="btn btn-danger-outline"
-                onClick={() => void handleLiveCompile({ forceBrokenB2: true })}
-                disabled={compiling}
-                title="Demonstrate Live B2 Triple-JSON Bug Safely"
-              >
-                <Bug size={15} aria-hidden="true" />
-                <span>
-                  {compiling && b2DemoMode
-                    ? 'Probing Live B2…'
-                    : 'Demo Live B2 Bug'}
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void handleLiveCompile({ forceBrokenB2: false })}
+                  disabled={compiling || Boolean(editorParsed.parseError)}
+                >
+                  <Play size={13} aria-hidden="true" />
+                  <span>{compiling && !b2DemoMode ? 'Compiling...' : 'Compile on Chiado'}</span>
+                </button>
 
-        {/* Right: Deterministic Diagnostics & EVM Slot Breakdown */}
-        <div className="panel">
-          <div className="panel-header">
-            <div>
-              <h2 className="panel-title">Preflight Diagnostics</h2>
-              <p className="panel-subtitle">
-                Mirrors <code className="mono">eventtrigger.go</code>
-              </p>
-            </div>
-            {validation && (
-              <StatusBadge
-                tone={validation.valid ? 'ok' : errorCount > 0 ? 'err' : 'warn'}
-                label={
-                  validation.valid
-                    ? '0 Errors · Ready to Compile'
-                    : `${errorCount} Error${errorCount === 1 ? '' : 's'}${warningCount > 0 ? ` · ${warningCount} Warn` : ''}`
-                }
-                icon={validation.valid ? 'check' : 'err'}
-              />
-            )}
-          </div>
-
-          <div className="view-stack" style={{ gap: '14px' }}>
-            {validation && validation.issues.length === 0 ? (
-              <div className="callout callout-ok" role="status">
-                <div className="callout-title">
-                  <CheckCircle2 size={16} aria-hidden="true" />
-                  <span>All Solidity signature &amp; predicate checks passed.</span>
-                </div>
-                <div className="callout-body">
-                  Ready for <code className="mono">POST /api/event/compile_trigger_definition</code>.
-                </div>
+                <button
+                  type="button"
+                  className="btn btn-danger-outline"
+                  onClick={() => void handleLiveCompile({ forceBrokenB2: true })}
+                  disabled={compiling}
+                  title="Demonstrate Live B2 Triple-JSON Bug Safely"
+                >
+                  <Bug size={14} aria-hidden="true" />
+                  <span>{compiling && b2DemoMode ? 'Probing Live B2...' : 'Demo Live B2 Bug'}</span>
+                </button>
               </div>
-            ) : validation ? (
-              <div className="issue-list" role="list" aria-label="Validation diagnostics">
-                {validation.issues.map((issue, i) => (
-                  <div
-                    key={`${issue.code}-${issue.field}-${i}`}
-                    role="listitem"
-                    className={`issue-item sev-${issue.severity}`}
-                  >
-                    <div className="issue-head">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <StatusBadge
-                          tone={issue.severity === 'error' ? 'err' : issue.severity === 'warning' ? 'warn' : 'info'}
-                          label={issue.severity.toUpperCase()}
-                        />
-                        <span className="issue-code">{issue.code}</span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span className="issue-field">{issue.field}</span>
-                        {issue.autoFixed && <StatusBadge tone="ok" label="Auto-fixable" />}
-                      </div>
-                    </div>
-                    <p className="issue-msg">{issue.message}</p>
-                    {issue.suggestion && <div className="issue-fix">Fix: {issue.suggestion}</div>}
+            </div>
+
+            {/* Right: Diagnostics & EVM Slot Map */}
+            <div className="split-col-right">
+              <div className="right-pane">
+                <div className="callout-head">
+                  <div>
+                    <h2 className="sub-heading">Preflight Diagnostics</h2>
+                    <p className="section-desc">
+                      Mirrors <code className="mono">eventtrigger.go</code> rules
+                    </p>
                   </div>
-                ))}
-              </div>
-            ) : null}
-
-            {/* Parsed Solidity Slot Map */}
-            {validation?.parsedSignature && validation.parsedSignature.params.length > 0 && (
-              <details className="disclosure" open>
-                <summary>
-                  <span>
-                    Parsed EVM Topic &amp; Data Slot Map ({validation.parsedSignature.name})
-                  </span>
-                  <span className="mono" style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
-                    {validation.parsedSignature.params.length} params
-                  </span>
-                </summary>
-                <div className="disclosure-body">
-                  {validation.parsedSignature.canonicalTopic0Signature && (
-                    <div style={{ marginBottom: '10px', fontSize: '12px', color: 'var(--ink-muted)' }}>
-                      Canonical topic0:{' '}
-                      <code className="hex-wrap" style={{ color: 'var(--ink-primary)' }}>
-                        {validation.parsedSignature.canonicalTopic0Signature}
-                      </code>
-                    </div>
+                  {validation && (
+                    <StatusBadge
+                      tone={validation.valid ? 'ok' : errorCount > 0 ? 'err' : 'warn'}
+                      label={
+                        validation.valid
+                          ? '0 Errors, Ready to Compile'
+                          : `${errorCount} Error${errorCount === 1 ? '' : 's'}${warningCount > 0 ? `, ${warningCount} Warn` : ''}`
+                      }
+                      icon={validation.valid ? 'check' : 'err'}
+                    />
                   )}
-                  <div className="table-region">
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>Param</th>
-                          <th>Type</th>
-                          <th>EVM Slot</th>
-                          <th>Shutter Support</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {validation.parsedSignature.params.map((p, idx) => (
-                          <tr key={`${p.name}-${idx}`}>
-                            <td data-label="Param" className="mono" style={{ color: 'var(--ink-primary)' }}>
-                              {p.name || `(unnamed #${idx})`}
-                            </td>
-                            <td data-label="Type" className="mono">
-                              {p.canonicalType}
-                            </td>
-                            <td data-label="EVM Slot" className="mono">
-                              {p.indexed ? `topic[${p.offset}]` : `data[${p.offset - 4}]`}
-                            </td>
-                            <td data-label="Shutter Support">
-                              {p.isUnsupportedArray || p.isUnsupportedTupleOrStruct ? (
-                                <StatusBadge tone="err" label="Unsupported by Keypers" />
-                              ) : p.indexed ? (
-                                <StatusBadge tone="info" label="eq · bytes" />
-                              ) : p.canonicalType === 'uint256' ? (
-                                <StatusBadge tone="ok" label="lt..gt · string number" />
-                              ) : (
-                                <StatusBadge tone="neutral" label="eq · bytes" />
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
                 </div>
-              </details>
-            )}
+
+                {validation && validation.issues.length === 0 ? (
+                  <div className="callout callout-ok" role="status">
+                    <div className="callout-title">
+                      <CheckCircle2 size={15} aria-hidden="true" />
+                      <span>All Solidity signature and predicate checks passed.</span>
+                    </div>
+                    <div className="callout-body">
+                      Ready for <code className="mono">POST /api/event/compile_trigger_definition</code>.
+                    </div>
+                  </div>
+                ) : validation ? (
+                  <div className="issue-list" role="list" aria-label="Validation diagnostics">
+                    {validation.issues.map((issue, i) => (
+                      <div
+                        key={`${issue.code}-${issue.field}-${i}`}
+                        role="listitem"
+                        className={`issue-item sev-${issue.severity}`}
+                        style={{
+                          animation: 'swissRowIn 180ms var(--ease-swiss) both',
+                          animationDelay: `${Math.min(i, 8) * 28}ms`,
+                        } as CSSProperties}
+                      >
+                        <div className="issue-head">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <StatusBadge
+                              tone={issue.severity === 'error' ? 'err' : issue.severity === 'warning' ? 'warn' : 'info'}
+                              label={issue.severity === 'error' ? 'Error' : issue.severity === 'warning' ? 'Warning' : 'Info'}
+                            />
+                            <span className="issue-code">{issue.code}</span>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span className="issue-field">{issue.field}</span>
+                            {issue.autoFixed && <StatusBadge tone="ok" label="Auto-fixable" />}
+                          </div>
+                        </div>
+                        <p className="issue-msg">{issue.message}</p>
+                        {issue.suggestion && <div className="issue-fix">Fix: {issue.suggestion}</div>}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                {validation?.parsedSignature && validation.parsedSignature.params.length > 0 && (
+                  <details className="swiss-disclosure" open>
+                    <summary>
+                      <span>
+                        Parsed EVM Topic &amp; Data Slot Map ({validation.parsedSignature.name})
+                      </span>
+                      <span className="swiss-disclosure-meta mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <span>{validation.parsedSignature.params.length} params</span>
+                        <ChevronDown size={14} aria-hidden="true" />
+                      </span>
+                    </summary>
+                    <div className="swiss-disclosure-body">
+                      {validation.parsedSignature.canonicalTopic0Signature && (
+                        <div style={{ marginBottom: '10px', fontSize: 'var(--text-xs)', color: 'var(--ink-muted)' }}>
+                          Canonical topic0:{' '}
+                          <code className="hex-wrap" style={{ color: 'var(--ink-primary)' }}>
+                            {validation.parsedSignature.canonicalTopic0Signature}
+                          </code>
+                        </div>
+                      )}
+                      <div className="table-region">
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th>Param</th>
+                              <th>Type</th>
+                              <th>EVM Slot</th>
+                              <th>Shutter Support</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {validation.parsedSignature.params.map((p, idx) => (
+                              <tr key={`${p.name}-${idx}`}>
+                                <td data-label="Param" className="mono" style={{ color: 'var(--ink-primary)' }}>
+                                  {p.name || `(unnamed #${idx})`}
+                                </td>
+                                <td data-label="Type" className="mono">
+                                  {p.canonicalType}
+                                </td>
+                                <td data-label="EVM Slot" className="mono">
+                                  {p.indexed ? `topic[${p.offset}]` : `data[${p.offset - 4}]`}
+                                </td>
+                                <td data-label="Shutter Support">
+                                  {p.isUnsupportedArray || p.isUnsupportedTupleOrStruct ? (
+                                    <StatusBadge tone="err" label="Unsupported by Keypers" />
+                                  ) : p.indexed ? (
+                                    <StatusBadge tone="neutral" label="eq (bytes)" />
+                                  ) : p.canonicalType === 'uint256' ? (
+                                    <StatusBadge tone="ok" label="lt..gt (string number)" />
+                                  ) : (
+                                    <StatusBadge tone="neutral" label="eq (bytes)" />
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </details>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Live Chiado Compile Result / B2 Multi-JSON Forensic Inspector */}
+      {/* 4. Live Chiado Compile Result / B2 Forensic Inspector */}
       {compileResult && (
-        <section className="panel" aria-labelledby="compile-output-heading">
-          <div className="panel-header">
-            <div>
-              <h2 id="compile-output-heading" className="panel-title">
-                {compileResult.ok
-                  ? 'Live Chiado Compiled Trigger Definition (RLP Hex)'
-                  : compileResult.parsed_error?.is_malformed_multi_json
-                    ? 'B2 Bug Caught Live: Concatenated Multi-JSON HTTP 400 Safely Isolated'
-                    : 'Live Chiado Compiler Response'}
-              </h2>
-              <p className="panel-subtitle">
-                Executed via{' '}
-                <code className="mono">
-                  {compileVia === 'worker'
-                    ? 'POST /api/event/preflight (Worker proxy)'
-                    : 'Direct Chiado Staging API'}
-                </code>{' '}
-                · HTTP {compileResult.status_code} · {formatMs(compileResult.latency_ms)}
-              </p>
+        <section className="band" aria-labelledby="compile-output-heading">
+          <div className="container">
+            <div className="callout-head" style={{ marginBottom: '14px' }}>
+              <div>
+                <h2 id="compile-output-heading" className="sub-heading">
+                  {compileResult.ok
+                    ? 'Live Chiado Compiled Trigger Definition (RLP Hex)'
+                    : compileResult.parsed_error?.is_malformed_multi_json
+                      ? 'B2 Bug Caught Live: Concatenated Multi-JSON HTTP 400 Safely Isolated'
+                      : 'Live Chiado Compiler Response'}
+                </h2>
+                <p className="section-desc">
+                  Executed via{' '}
+                  <code className="mono">
+                    {compileVia === 'worker'
+                      ? 'POST /api/event/preflight (Worker proxy)'
+                      : 'Direct Chiado Staging API'}
+                  </code>{' '}
+                  (HTTP {compileResult.status_code}, {formatMs(compileResult.latency_ms)})
+                </p>
+              </div>
+              <StatusBadge
+                tone={
+                  compileResult.ok
+                    ? 'ok'
+                    : compileResult.parsed_error?.is_malformed_multi_json
+                      ? 'warn'
+                      : 'err'
+                }
+                label={
+                  compileResult.ok
+                    ? 'Compiled 200 OK'
+                    : compileResult.parsed_error?.is_malformed_multi_json
+                      ? `B2 Multi-JSON (${compileResult.parsed_error.chunk_count} Chunks Recovered)`
+                      : `HTTP ${compileResult.status_code}`
+                }
+                icon={compileResult.ok ? 'check' : 'warn'}
+              />
             </div>
-            <StatusBadge
-              tone={
-                compileResult.ok
-                  ? 'ok'
-                  : compileResult.parsed_error?.is_malformed_multi_json
-                    ? 'warn'
-                    : 'err'
-              }
-              label={
-                compileResult.ok
-                  ? 'Compiled 200 OK'
-                  : compileResult.parsed_error?.is_malformed_multi_json
-                    ? `B2 Multi-JSON (${compileResult.parsed_error.chunk_count} Chunks Recovered)`
-                    : `HTTP ${compileResult.status_code}`
-              }
-              withDot
-            />
-          </div>
 
-          {compileResult.ok && compileResult.trigger_definition ? (
-            <div className="view-stack" style={{ gap: '12px' }}>
+            {compileResult.ok && compileResult.trigger_definition ? (
               <div className="callout callout-ok">
                 <div className="callout-head">
                   <span className="callout-title">
-                    <CheckCircle2 size={16} aria-hidden="true" />
+                    <CheckCircle2 size={15} aria-hidden="true" />
                     <span>
-                      Valid RLP Trigger Definition ({(compileResult.trigger_definition.length - 2) / 2}{' '}
-                      bytes)
+                      Valid RLP Trigger Definition ({(compileResult.trigger_definition.length - 2) / 2} bytes)
                     </span>
                   </span>
                   <button
@@ -492,113 +488,86 @@ const { trigger_definition } = JSON.parse(rawText) as { trigger_definition: stri
                     className="btn btn-sm"
                     onClick={() => void handleCopyTriggerDef(compileResult.trigger_definition!)}
                   >
-                    {copiedHex ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedHex ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
                     <span>{copiedHex ? 'Copied Hex' : 'Copy trigger_definition'}</span>
                   </button>
                 </div>
-                <div
-                  className="hex-wrap"
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: '6px',
-                    backgroundColor: 'var(--bg-code)',
-                    border: '1px solid var(--border-subtle)',
-                    fontSize: '13px',
-                    color: 'var(--ink-primary)',
-                  }}
-                >
+                <div className="well hex-wrap" style={{ fontSize: 'var(--text-xs)', color: 'var(--ink-primary)' }}>
                   {compileResult.trigger_definition}
                 </div>
               </div>
-            </div>
-          ) : compileResult.parsed_error ? (
-            <div className="grid-2">
-              <div className="callout callout-err">
-                <div className="callout-title">
-                  <AlertTriangle size={16} aria-hidden="true" />
-                  <span>
-                    {compileResult.parsed_error.is_malformed_multi_json
-                      ? `Raw Upstream Body (${compileResult.parsed_error.chunk_count} Concatenated JSON Payloads)`
-                      : `Raw Upstream Error Response (HTTP ${compileResult.status_code || 'Network'})`}
-                  </span>
-                </div>
-                {nativeJsonParseError && (
-                  <p className="callout-body mono" style={{ color: 'var(--err-ink)' }}>
-                    Standard JSON.parse() crashes: {nativeJsonParseError}
-                  </p>
-                )}
-                <pre
-                  className="code-pre"
-                  style={{
-                    backgroundColor: 'var(--bg-code)',
-                    borderRadius: '6px',
-                    border: '1px solid var(--err-border)',
-                    whiteSpace: 'pre-wrap',
-                    overflowWrap: 'anywhere',
-                  }}
-                >
-                  <code>
-                    {compileResult.parsed_error.raw_excerpt ||
-                      `(Empty HTTP ${compileResult.status_code} response body from upstream gateway)`}
-                  </code>
-                </pre>
-              </div>
-
-              <div
-                className={`callout ${
-                  compileResult.parsed_error.chunk_count > 0 ? 'callout-ok' : 'callout-warn'
-                }`}
-              >
-                <div className="callout-title">
-                  {compileResult.parsed_error.chunk_count > 0 ? (
-                    <CheckCircle2 size={16} aria-hidden="true" />
-                  ) : (
-                    <AlertTriangle size={16} aria-hidden="true" />
-                  )}
-                  <span>
-                    {compileResult.parsed_error.chunk_count > 0
-                      ? 'ShutterPulse Safe Recovery (parseShutterApiError)'
-                      : 'Upstream Gateway Transient Error (Handled Safely)'}
-                  </span>
-                </div>
-                {compileResult.parsed_error.chunk_count > 0 ? (
-                  <>
-                    <p className="callout-body">
-                      Recovered <strong>{compileResult.parsed_error.chunk_count}</strong> distinct JSON chunk
-                      {compileResult.parsed_error.chunk_count === 1 ? '' : 's'} without throwing or crashing client JSON decoding:
+            ) : compileResult.parsed_error ? (
+              <div className="grid-2-wells">
+                <div className="callout callout-err">
+                  <div className="callout-title">
+                    <AlertTriangle size={15} aria-hidden="true" />
+                    <span>
+                      {compileResult.parsed_error.is_malformed_multi_json
+                        ? `Raw Upstream Body (${compileResult.parsed_error.chunk_count} Concatenated JSON Payloads)`
+                        : `Raw Upstream Error Response (HTTP ${compileResult.status_code || 'Network'})`}
+                    </span>
+                  </div>
+                  {nativeJsonParseError && (
+                    <p className="callout-body mono" style={{ color: 'var(--err-ink)', fontSize: 'var(--text-xs)' }}>
+                      Standard JSON.parse() crashes: {nativeJsonParseError}
                     </p>
-                    <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '13px', color: 'var(--ink-primary)' }}>
-                      {compileResult.parsed_error.messages.map((m, idx) => (
-                        <li key={idx} className="hex-wrap" style={{ marginBottom: '6px' }}>
-                          {m}
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                ) : (
-                  <p className="callout-body">
-                    Chiado Staging returned HTTP <strong>{compileResult.status_code || 0}</strong> with no JSON payload (a known transient gateway condition on Chiado Staging). ShutterPulse caught the non-JSON response without throwing; retry in a moment.
-                  </p>
-                )}
+                  )}
+                  <pre className="code-pre" style={{ border: '1px solid var(--err-border)', borderRadius: 'var(--radius-xs)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                    <code>
+                      {compileResult.parsed_error.raw_excerpt ||
+                        `(Empty HTTP ${compileResult.status_code} response body from upstream gateway)`}
+                    </code>
+                  </pre>
+                </div>
+
+                <div
+                  className={`callout ${
+                    compileResult.parsed_error.chunk_count > 0 ? 'callout-ok' : 'callout-warn'
+                  }`}
+                >
+                  <div className="callout-title">
+                    {compileResult.parsed_error.chunk_count > 0 ? (
+                      <CheckCircle2 size={15} aria-hidden="true" />
+                    ) : (
+                      <AlertTriangle size={15} aria-hidden="true" />
+                    )}
+                    <span>
+                      {compileResult.parsed_error.chunk_count > 0
+                        ? 'ShutterPulse Safe Recovery (parseShutterApiError)'
+                        : 'Upstream Gateway Transient Error (Handled Safely)'}
+                    </span>
+                  </div>
+                  {compileResult.parsed_error.chunk_count > 0 ? (
+                    <>
+                      <p className="callout-body">
+                        Recovered <strong>{compileResult.parsed_error.chunk_count}</strong> distinct JSON chunk
+                        {compileResult.parsed_error.chunk_count === 1 ? '' : 's'} without crashing client JSON decoding:
+                      </p>
+                      <ul style={{ margin: 0, paddingLeft: '18px', fontSize: 'var(--text-xs)', color: 'var(--ink-primary)' }}>
+                        {compileResult.parsed_error.messages.map((m, idx) => (
+                          <li key={idx} className="hex-wrap" style={{ marginBottom: '6px' }}>
+                            {m}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    <p className="callout-body">
+                      Chiado Staging returned HTTP <strong>{compileResult.status_code || 0}</strong> with no JSON payload. ShutterPulse caught the non-JSON response without throwing.
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
         </section>
       )}
 
-      {/* Copyable Generated Snippets */}
-      <section className="panel" aria-labelledby="event-snippets-heading">
-        <div className="panel-header">
-          <div>
-            <h2 id="event-snippets-heading" className="panel-title">
-              Generated Event-Trigger Integration Snippets
-            </h2>
-            <p className="panel-subtitle">
-              Uses your validated or auto-fixed payload.
-            </p>
-          </div>
+      {/* 5. Generated Integration Snippets Dock */}
+      <section className="band-last" aria-label="Generated event-trigger code snippets">
+        <div className="container">
+          <CodeBlock tabs={codeTabs} ariaLabel="Event-Trigger generated code snippets" compact />
         </div>
-        <CodeBlock tabs={codeTabs} ariaLabel="Event-Trigger generated code snippets" />
       </section>
     </div>
   );

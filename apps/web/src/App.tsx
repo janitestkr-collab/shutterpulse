@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
+import { verifyShutterVector, type VectorVerificationResult } from '@shutterpulse/crypto';
+import { OFFICIAL_SHUTTER_VECTORS } from '@shutterpulse/crypto/vectors';
 import { SHUTTER_NETWORKS } from '@shutterpulse/shared';
 import type { AppTabId, TelemetryBundle } from './types';
-import { loadTelemetryBundle } from './lib/api';
+import { loadTelemetryBundle, triggerLightweightProbe, type ProbeTriggerResult } from './lib/api';
 import { buildEmpiricalFallbackData } from './lib/fixtures';
 import { Header } from './components/Header';
 import { LiveSlaPulseTab } from './components/LiveSlaPulseTab';
@@ -20,7 +22,7 @@ function readTabFromHash(): AppTabId {
 function readInitialTheme(): 'dark' | 'light' {
   const attr = document.documentElement.dataset.theme;
   if (attr === 'light' || attr === 'dark') return attr;
-  return 'dark';
+  return 'light';
 }
 
 function applyTheme(next: 'dark' | 'light') {
@@ -38,6 +40,15 @@ export function App() {
   const [activeTab, setActiveTab] = useState<AppTabId>(() => readTabFromHash());
   const [theme, setTheme] = useState<'dark' | 'light'>(() => readInitialTheme());
   const [loading, setLoading] = useState(true);
+  const [probing, setProbing] = useState(false);
+  const [cooldownSec, setCooldownSec] = useState(0);
+  const [probeFeedback, setProbeFeedback] = useState<ProbeTriggerResult | null>(null);
+
+  // Official 18-vector suite state (shared with Header action on #workbench)
+  const [vectorsRunning, setVectorsRunning] = useState(false);
+  const [vectorResults, setVectorResults] = useState<VectorVerificationResult[] | null>(null);
+  const [vectorTotalMs, setVectorTotalMs] = useState<number | null>(null);
+
   const [bundle, setBundle] = useState<TelemetryBundle>(() => {
     const initial = buildEmpiricalFallbackData();
     return {
@@ -62,6 +73,14 @@ export function App() {
   }, [refreshTelemetry]);
 
   useEffect(() => {
+    if (cooldownSec <= 0) return;
+    const id = window.setInterval(() => {
+      setCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [cooldownSec]);
+
+  useEffect(() => {
     const onHashChange = () => setActiveTab(readTabFromHash());
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -77,6 +96,35 @@ export function App() {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
+
+  const handleRunProbe = useCallback(async () => {
+    if (probing || cooldownSec > 0) return;
+    setProbing(true);
+    setProbeFeedback(null);
+    const result = await triggerLightweightProbe();
+    setProbeFeedback(result);
+    setProbing(false);
+    if (result.rateLimited && result.retryAfterSec > 0) {
+      setCooldownSec(result.retryAfterSec);
+    }
+    if (result.ok) {
+      setCooldownSec(60);
+      await refreshTelemetry();
+    }
+  }, [probing, cooldownSec, refreshTelemetry]);
+
+  const handleRunOfficialVectors = useCallback(() => {
+    if (vectorsRunning) return;
+    setVectorsRunning(true);
+    window.setTimeout(() => {
+      const started = performance.now();
+      const results = OFFICIAL_SHUTTER_VECTORS.map((vec) => verifyShutterVector(vec));
+      const elapsed = performance.now() - started;
+      setVectorResults(results);
+      setVectorTotalMs(elapsed);
+      setVectorsRunning(false);
+    }, 24);
+  }, [vectorsRunning]);
 
   function handleSelectTab(tab: AppTabId) {
     if (tab === activeTab) {
@@ -98,29 +146,55 @@ export function App() {
   }
 
   const openIncidentCount = bundle.incidents.incidents.filter((i) => i.status === 'open').length;
+  const vectorSummary =
+    vectorResults && vectorTotalMs != null
+      ? {
+          passCount: vectorResults.filter((r) => r.pass).length,
+          total: vectorResults.length,
+          elapsedMs: vectorTotalMs,
+        }
+      : null;
 
   return (
     <div className="app-shell">
       <Header
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
-        effectiveStatus={bundle.overview.effective_status}
         openIncidentCount={openIncidentCount}
         theme={theme}
         onToggleTheme={handleToggleTheme}
+        loading={loading}
+        onRefresh={refreshTelemetry}
+        probing={probing}
+        cooldownSec={cooldownSec}
+        onRunProbe={handleRunProbe}
+        vectorsRunning={vectorsRunning}
+        vectorSummary={vectorSummary}
+        onRunOfficialVectors={handleRunOfficialVectors}
       />
 
       <main className="main-content">
-        <div className="container">
+        <div key={activeTab} className="tab-panel-enter">
           {activeTab === 'pulse' && (
             <LiveSlaPulseTab
               bundle={bundle}
               loading={loading}
+              probing={probing}
+              cooldownSec={cooldownSec}
+              probeFeedback={probeFeedback}
               onRefresh={refreshTelemetry}
+              onRunProbe={handleRunProbe}
               onJumpToLedger={() => handleSelectTab('ledger')}
             />
           )}
-          {activeTab === 'workbench' && <BlsWorkbenchTab />}
+          {activeTab === 'workbench' && (
+            <BlsWorkbenchTab
+              vectorsRunning={vectorsRunning}
+              vectorResults={vectorResults}
+              vectorTotalMs={vectorTotalMs}
+              onRunOfficialVectors={handleRunOfficialVectors}
+            />
+          )}
           {activeTab === 'event-studio' && <EventStudioTab />}
           {activeTab === 'ledger' && <ReadinessLedgerTab bundle={bundle} />}
         </div>
@@ -128,15 +202,13 @@ export function App() {
 
       <footer className="site-footer">
         <div className="container footer-inner">
-          <span>
-            ShutterPulse · Zero-Cost Independent Monitor · Mainnet Quota Protected (RPC-Only)
-          </span>
+          <span>ShutterPulse independent monitor for Gnosis Chain and Chiado (Mainnet RPC-only)</span>
           <div className="footer-links">
             <a
               href={`${SHUTTER_NETWORKS.chiado.docsBase}/index.html`}
               target="_blank"
               rel="noreferrer"
-              className="meta-item"
+              className="footer-link"
             >
               <span>Chiado Swagger Docs</span>
               <ExternalLink size={12} aria-hidden="true" />
@@ -145,7 +217,7 @@ export function App() {
               href={`https://gnosis-chiado.blockscout.com/address/${SHUTTER_NETWORKS.chiado.registryContract}`}
               target="_blank"
               rel="noreferrer"
-              className="meta-item"
+              className="footer-link"
             >
               <span>Chiado Registry</span>
               <ExternalLink size={12} aria-hidden="true" />
@@ -154,7 +226,7 @@ export function App() {
               href={`https://gnosis.blockscout.com/address/${SHUTTER_NETWORKS.mainnet.signerAddress}`}
               target="_blank"
               rel="noreferrer"
-              className="meta-item"
+              className="footer-link"
             >
               <span>Mainnet Signer</span>
               <ExternalLink size={12} aria-hidden="true" />

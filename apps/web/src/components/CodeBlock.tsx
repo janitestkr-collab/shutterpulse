@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, Maximize2, Minimize2 } from 'lucide-react';
 import { copyToClipboard } from '../lib/format';
 
 export interface CodeSnippetTab {
@@ -12,11 +12,18 @@ interface CodeBlockProps {
   title?: string;
   tabs: readonly CodeSnippetTab[];
   ariaLabel?: string;
+  compact?: boolean;
 }
 
-export function CodeBlock({ title, tabs, ariaLabel = 'Code snippet selector' }: CodeBlockProps) {
+export function CodeBlock({
+  title,
+  tabs,
+  ariaLabel = 'Code snippet selector',
+  compact = false,
+}: CodeBlockProps) {
   const [activeId, setActiveId] = useState<string>(tabs[0]?.id ?? '');
   const [copied, setCopied] = useState(false);
+  const [expanded, setExpanded] = useState(!compact);
 
   const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0];
   if (!activeTab) return null;
@@ -31,7 +38,7 @@ export function CodeBlock({ title, tabs, ariaLabel = 'Code snippet selector' }: 
   }
 
   return (
-    <div className="code-card">
+    <div className="code-dock">
       <div className="code-toolbar">
         {tabs.length > 1 ? (
           <div className="code-tabs" role="tablist" aria-label={ariaLabel}>
@@ -52,21 +59,34 @@ export function CodeBlock({ title, tabs, ariaLabel = 'Code snippet selector' }: 
             })}
           </div>
         ) : (
-          <span className="mono" style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
+          <span className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--ink-muted)' }}>
             {title ?? activeTab.label}
           </span>
         )}
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => void handleCopy()}
-          aria-label={`Copy ${activeTab.label} snippet`}
-        >
-          {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-          <span>{copied ? 'Copied' : 'Copy'}</span>
-        </button>
+        <div className="code-toolbar-actions">
+          {compact && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setExpanded((v) => !v)}
+              aria-expanded={expanded}
+            >
+              {expanded ? <Minimize2 size={13} aria-hidden="true" /> : <Maximize2 size={13} aria-hidden="true" />}
+              <span>{expanded ? 'Compact' : 'Expand'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => void handleCopy()}
+            aria-label={`Copy ${activeTab.label} snippet`}
+          >
+            {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+        </div>
       </div>
-      <pre className="code-pre">
+      <pre className={`code-pre${!expanded ? ' compact' : ''}`}>
         <code>{activeTab.code}</code>
       </pre>
     </div>

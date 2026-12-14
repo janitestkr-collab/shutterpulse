@@ -75,7 +75,7 @@ export async function loadTelemetryBundle(): Promise<TelemetryBundle> {
       incidents: fallback.incidents,
       errorNote:
         sanitizeErrorText(err instanceof Error ? err.message : String(err)) ??
-        'Worker /api endpoint unavailable; showing verified Stage-2 empirical baseline.',
+        'Live telemetry API unavailable; displaying archived empirical baseline.',
     };
   }
 }
@@ -103,7 +103,7 @@ export async function triggerLightweightProbe(): Promise<ProbeTriggerResult> {
         ok: false,
         rateLimited: false,
         retryAfterSec: 0,
-        message: `Worker probe API unavailable (HTTP ${resp.status}). Deploy or run apps/worker locally to execute on-demand probes.`,
+        message: `Live probe endpoint unavailable (HTTP ${resp.status}). Retry shortly or open the live ShutterPulse Worker URL.`,
       };
     }
 
