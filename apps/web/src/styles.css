@@ -2467,6 +2467,22 @@ a.btn:hover {
     height: 34px;
   }
 
+  .export-dropdown {
+    left: 0;
+    right: auto;
+  }
+
+  .telemetry-legend-pill {
+    display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .telemetry-legend-seg {
+    border-right: none;
+    padding: 4px 8px;
+  }
+
   .x-tick-mid {
     display: none;
   }
@@ -2518,8 +2534,14 @@ a.btn:hover {
 
 @media (max-width: 480px) {
   .pulse-bars {
-    gap: 2px;
+    gap: 1px;
     height: 34px;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+
+  .pulse-bar {
+    min-width: 2px;
   }
 
   .canary-blocks {
