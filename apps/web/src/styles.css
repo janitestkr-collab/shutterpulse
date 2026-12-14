@@ -1537,72 +1537,74 @@ a.btn:hover {
   color: var(--ink-primary);
 }
 
-/* Interactive SVG Geometric Shutter Aperture */
+/* Precision Mechanical Optical Shutter Iris */
 
 .aperture-stage {
   align-self: center;
-  width: 156px;
-  padding: 16px 14px 12px;
+  width: 100%;
+  max-width: 240px;
+  padding: 20px 16px 16px;
   border-radius: var(--radius-md);
   background-color: var(--bg-well);
   border: 1px solid var(--border-hairline);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
 }
 
 .aperture-svg {
-  width: 104px;
-  height: 104px;
+  width: 152px;
+  height: 152px;
   display: block;
 }
 
-.aperture-ring {
-  stroke: var(--ink-primary);
-  fill: none;
+.aperture-blade-pivot {
+  transform-origin: 90px 26px;
+  transition: transform 520ms var(--ease-swiss);
 }
 
-.aperture-blades {
-  transform-origin: 50px 50px;
-  transition: transform 460ms var(--ease-swiss);
+.aperture-stage[data-state="sealed"] .aperture-blade-pivot {
+  transform: rotate(0deg);
 }
 
-.aperture-stage[data-state="idle"] .aperture-blades {
-  transform: rotate(0deg) scale(1);
+.aperture-stage[data-state="idle"] .aperture-blade-pivot {
+  transform: rotate(-14deg);
 }
 
-.aperture-stage[data-state="sealed"] .aperture-blades {
-  transform: rotate(-28deg) scale(0.84);
+.aperture-stage[data-state="unlocked"] .aperture-blade-pivot {
+  transform: rotate(-28deg);
 }
 
-.aperture-stage[data-state="unlocked"] .aperture-blades {
-  transform: rotate(28deg) scale(1.16);
+.aperture-blade-edge {
+  stroke: var(--border-strong);
+  opacity: 0.45;
+  transition: stroke 240ms ease, opacity 240ms ease;
 }
 
-.aperture-blade {
-  stroke: var(--ink-primary);
-  fill: none;
-  transform-origin: 50px 50px;
-  transition: transform 460ms var(--ease-swiss), stroke 220ms ease;
+.aperture-stage[data-state="sealed"] .aperture-blade-edge {
+  stroke: var(--warn-solid);
+  opacity: 0.65;
 }
 
-.aperture-stage[data-state="sealed"] .aperture-blade {
-  stroke: var(--warn-ink);
-}
-
-.aperture-stage[data-state="unlocked"] .aperture-blade {
-  stroke: var(--ink-primary);
+.aperture-stage[data-state="unlocked"] .aperture-blade-edge {
+  stroke: var(--ok-solid);
+  opacity: 0.55;
 }
 
 .aperture-core {
-  transform-origin: 50px 50px;
-  transition: transform 380ms var(--ease-swiss), opacity 260ms var(--ease-swiss);
+  transform-origin: 90px 90px;
+  transition: transform 420ms var(--ease-swiss), opacity 300ms var(--ease-swiss);
 }
 
 .aperture-stage[data-state="sealed"] .aperture-core {
-  transform: scale(0.45);
-  opacity: 0.2;
+  transform: scale(0.5);
+  opacity: 0.15;
+}
+
+.aperture-stage[data-state="idle"] .aperture-core {
+  transform: scale(0.82);
+  opacity: 0.72;
 }
 
 .aperture-stage[data-state="unlocked"] .aperture-core {
@@ -1610,13 +1612,28 @@ a.btn:hover {
   opacity: 1;
 }
 
+.aperture-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
 .aperture-status {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-weight: 600;
+  letter-spacing: 0.04em;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.aperture-sub {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--ink-muted);
+  letter-spacing: 0.02em;
 }
 
 .aperture-status.state-unlocked {

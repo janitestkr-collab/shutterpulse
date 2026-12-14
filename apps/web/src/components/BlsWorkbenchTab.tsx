@@ -102,74 +102,228 @@ function executeHistoricalProof(message: string): LabRunState {
   };
 }
 
+const IRIS_ANGLES = [0, 60, 120, 180, 240, 300] as const;
+const BEZEL_TICKS = Array.from({ length: 36 }, (_, i) => i * 10);
+
 function ShutterAperture({ state }: { state: 'idle' | 'sealed' | 'unlocked' }) {
+  const statusDetail =
+    state === 'unlocked'
+      ? 'KEYPER THRESHOLD MET'
+      : state === 'sealed'
+        ? 'TIME-LOCKED · BLS12-381'
+        : 'AWAITING PAYLOAD';
+
   return (
     <div className="aperture-stage" data-state={state}>
       <svg
         className="aperture-svg"
-        viewBox="0 0 100 100"
+        viewBox="0 0 180 180"
         role="img"
         aria-label={
           state === 'unlocked'
-            ? 'Shutter aperture open, ciphertext unlocked'
+            ? 'Shutter optical iris open, ciphertext unlocked'
             : state === 'sealed'
-              ? 'Shutter aperture closed, ciphertext threshold sealed'
-              : 'Shutter aperture ready'
+              ? 'Shutter optical iris closed, ciphertext threshold sealed'
+              : 'Shutter optical iris ready'
         }
       >
         <defs>
-          <clipPath id="shutter-aperture-clip">
-            <circle cx="50" cy="50" r="41.5" />
+          <clipPath id="shutter-iris-clip">
+            <circle cx="90" cy="90" r="62" />
           </clipPath>
+
+          {/* Milled brushed-aluminum lens housing */}
+          <linearGradient id="shutter-bezel-grad" x1="18%" y1="10%" x2="84%" y2="92%">
+            <stop offset="0%" stopColor="#f8f9fb" />
+            <stop offset="38%" stopColor="#e5e7ec" />
+            <stop offset="68%" stopColor="#cfd4dd" />
+            <stop offset="100%" stopColor="#eef0f4" />
+          </linearGradient>
+
+          <linearGradient id="shutter-recess-grad" x1="20%" y1="15%" x2="80%" y2="85%">
+            <stop offset="0%" stopColor="#14161a" />
+            <stop offset="100%" stopColor="#262a33" />
+          </linearGradient>
+
+          {/* Machined anodized titanium iris blade */}
+          <linearGradient id="shutter-blade-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#2b303a" />
+            <stop offset="48%" stopColor="#1c1f26" />
+            <stop offset="100%" stopColor="#121419" />
+          </linearGradient>
+
+          {/* Sapphire optical core cavity */}
+          <radialGradient id="shutter-cavity-unlocked" cx="44%" cy="38%" r="62%">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="52%" stopColor="#ecfdf5" />
+            <stop offset="100%" stopColor="#d1fae5" />
+          </radialGradient>
+
+          <radialGradient id="shutter-cavity-sealed" cx="48%" cy="42%" r="60%">
+            <stop offset="0%" stopColor="#2d261c" />
+            <stop offset="100%" stopColor="#141210" />
+          </radialGradient>
+
+          <radialGradient id="shutter-cavity-idle" cx="44%" cy="38%" r="62%">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="100%" stopColor="#e5e7eb" />
+          </radialGradient>
+
+          <filter id="shutter-blade-shadow" x="-15%" y="-15%" width="130%" height="130%">
+            <feDropShadow dx="0" dy="1.4" stdDeviation="1.6" floodColor="#000000" floodOpacity="0.48" />
+          </filter>
+
+          <filter id="shutter-housing-shadow" x="-15%" y="-15%" width="130%" height="135%">
+            <feDropShadow dx="0" dy="4" stdDeviation="5" floodColor="#0f172a" floodOpacity="0.12" />
+          </filter>
         </defs>
-        <circle cx="50" cy="50" r="42" className="aperture-ring" strokeWidth="1.6" />
-        <g clipPath="url(#shutter-aperture-clip)">
-          <g className="aperture-blades" strokeWidth="1.45" strokeLinecap="round">
-            <line x1="50" y1="4" x2="67" y2="39" className="aperture-blade" />
-            <line x1="90" y1="27" x2="59" y2="49" className="aperture-blade" />
-            <line x1="90" y1="73" x2="50" y2="62" className="aperture-blade" />
-            <line x1="50" y1="96" x2="33" y2="61" className="aperture-blade" />
-            <line x1="10" y1="73" x2="41" y2="51" className="aperture-blade" />
-            <line x1="10" y1="27" x2="50" y2="38" className="aperture-blade" />
-          </g>
+
+        {/* Grounded machined aluminum outer housing */}
+        <g filter="url(#shutter-housing-shadow)">
+          <circle cx="90" cy="90" r="82" fill="url(#shutter-bezel-grad)" stroke="#d1d5db" strokeWidth="1" />
+          <circle cx="90" cy="90" r="80.5" fill="none" stroke="rgba(255,255,255,0.85)" strokeWidth="1" />
         </g>
+
+        {/* 36 Precision Leica-style barrel calibration ticks */}
+        <g aria-hidden="true">
+          {BEZEL_TICKS.map((deg) => {
+            const major = deg % 90 === 0;
+            const med = deg % 30 === 0;
+            const y1 = major ? 12.5 : med ? 13.5 : 14.5;
+            const y2 = 18.5;
+            return (
+              <line
+                key={deg}
+                x1="90"
+                y1={y1}
+                x2="90"
+                y2={y2}
+                transform={`rotate(${deg} 90 90)`}
+                stroke={major ? '#111827' : med ? '#6b7280' : '#9ca3af'}
+                strokeWidth={major ? 1.5 : med ? 1.1 : 0.75}
+                strokeLinecap="round"
+              />
+            );
+          })}
+        </g>
+
+        {/* Recessed optical barrel well */}
+        <circle cx="90" cy="90" r="68" fill="url(#shutter-recess-grad)" stroke="#9ca3af" strokeWidth="0.9" />
+        <circle cx="90" cy="90" r="63.5" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="0.8" />
+
+        {/* Sapphire optical cavity visible through the iris opening */}
+        <circle
+          cx="90"
+          cy="90"
+          r="62"
+          fill={
+            state === 'unlocked'
+              ? 'url(#shutter-cavity-unlocked)'
+              : state === 'sealed'
+                ? 'url(#shutter-cavity-sealed)'
+                : 'url(#shutter-cavity-idle)'
+          }
+        />
+
+        {/* Delicate optical calibration reticle inside core */}
         <g className="aperture-core">
           <circle
-            cx="50"
-            cy="50"
-            r="14"
+            cx="90"
+            cy="90"
+            r="28"
             fill="none"
-            stroke={state === 'unlocked' ? 'var(--ok-solid)' : 'var(--border-strong)'}
-            strokeWidth="1.4"
+            stroke={state === 'unlocked' ? 'rgba(5,150,105,0.28)' : 'rgba(107,114,128,0.22)'}
+            strokeWidth="1"
+            strokeDasharray="2 3"
           />
-          {state === 'unlocked' && (
+          <circle
+            cx="90"
+            cy="90"
+            r="20"
+            fill={state === 'unlocked' ? 'rgba(16,185,129,0.10)' : 'rgba(17,24,39,0.04)'}
+            stroke={state === 'unlocked' ? '#059669' : '#9ca3af'}
+            strokeWidth="1.25"
+          />
+          {state === 'unlocked' ? (
             <path
-              d="M44.5 50.5L48.5 54.2L56 46.2"
+              d="M81.5 90.4 L87.4 96.0 L99.0 83.8"
               fill="none"
-              stroke="var(--ok-solid)"
-              strokeWidth="1.8"
+              stroke="#059669"
+              strokeWidth="2.4"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
+          ) : state === 'sealed' ? (
+            <circle cx="90" cy="90" r="3.5" fill="#d97706" />
+          ) : (
+            <circle cx="90" cy="90" r="3.5" fill="#6b7280" />
           )}
+          {/* Specular optical glass reflection arc */}
+          <path
+            d="M 73 77 A 23 23 0 0 1 104 71"
+            fill="none"
+            stroke="rgba(255,255,255,0.75)"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
         </g>
+
+        {/* 6 Mathematically Identical Pivoting Anodized Mechanical Iris Blades */}
+        <g clipPath="url(#shutter-iris-clip)">
+          {IRIS_ANGLES.map((deg) => (
+            <g key={deg} transform={`rotate(${deg} 90 90)`}>
+              <g className="aperture-blade-pivot">
+                <path
+                  d="M 90 26 L 109 156 L 184 156 L 184 24 L 130 -8 Z"
+                  fill="url(#shutter-blade-grad)"
+                  stroke="rgba(255,255,255,0.18)"
+                  strokeWidth="0.85"
+                  strokeLinejoin="round"
+                  filter="url(#shutter-blade-shadow)"
+                />
+                {/* Machined chamfer highlight along the leading iris edge */}
+                <line
+                  x1="90"
+                  y1="26"
+                  x2="109"
+                  y2="156"
+                  className="aperture-blade-edge"
+                  strokeWidth="1.15"
+                />
+              </g>
+            </g>
+          ))}
+        </g>
+
+        {/* Inner machined chamfer lip framing the iris */}
+        <circle
+          cx="90"
+          cy="90"
+          r="62"
+          fill="none"
+          stroke={state === 'unlocked' ? 'rgba(5,150,105,0.45)' : state === 'sealed' ? 'rgba(217,119,6,0.45)' : 'rgba(255,255,255,0.22)'}
+          strokeWidth="1.4"
+        />
       </svg>
 
-      <span className={`aperture-status state-${state}`}>
-        {state === 'unlocked' ? (
-          <>
-            <Unlock size={12} aria-hidden="true" />
-            <span>UNLOCKED</span>
-          </>
-        ) : state === 'sealed' ? (
-          <>
-            <Lock size={12} aria-hidden="true" />
-            <span>SEALED</span>
-          </>
-        ) : (
-          <span>READY</span>
-        )}
-      </span>
+      <div className="aperture-caption">
+        <span className={`aperture-status state-${state}`}>
+          {state === 'unlocked' ? (
+            <>
+              <Unlock size={12} aria-hidden="true" />
+              <span>UNLOCKED</span>
+            </>
+          ) : state === 'sealed' ? (
+            <>
+              <Lock size={12} aria-hidden="true" />
+              <span>SEALED</span>
+            </>
+          ) : (
+            <span>READY</span>
+          )}
+        </span>
+        <span className="aperture-sub">{statusDetail}</span>
+      </div>
     </div>
   );
 }
