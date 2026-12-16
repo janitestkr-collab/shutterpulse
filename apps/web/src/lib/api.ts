@@ -24,6 +24,10 @@ export function getSlaExportUrl(format: 'csv' | 'json'): string {
   return `${API_BASE}/api/export/sla?format=${format}`;
 }
 
+export function getR2EvidenceUrl(): string {
+  return `${API_BASE}/api/report/r2-evidence.json`;
+}
+
 async function fetchApiJson<T>(path: string, init?: RequestInit): Promise<ApiResponse<T>> {
   const resp = await fetch(`${API_BASE}${path}`, {
     ...init,

@@ -10,6 +10,8 @@ import {
 } from '@shutterpulse/shared';
 import type { Env, ExecutionContext, ScheduledController } from './env.js';
 import {
+  KV_KEYS,
+  MAX_CANARY_HISTORY,
   buildKnownBugsLedger,
   checkAndAcquireProbeCooldown,
   computeSla24h,
@@ -25,6 +27,7 @@ import {
   savePulseSnapshot,
 } from './kv-store.js';
 import { buildSlaExportDataset, serializeSlaExportCsv } from './export.js';
+import { buildR2EvidenceReport } from './r2-evidence.js';
 import { runEventPreflight, type EventPreflightRequestBody } from './preflight.js';
 import { runPulseProbes, type FetchLike } from './probes.js';
 
@@ -330,6 +333,103 @@ export function createWorkerHandler(deps: WorkerRuntimeDeps = {}) {
             'Content-Type': 'application/json; charset=utf-8',
             'Content-Disposition': 'attachment; filename="shutterpulse-sla-export.json"',
             'Cache-Control': 'public, max-age=60',
+            ...CORS_HEADERS,
+          },
+        });
+      }
+
+      // 2c. GET /api/report/r2-evidence.json
+      if (pathname === '/api/report/r2-evidence.json') {
+        if (request.method !== 'GET') {
+          const allowHeaders = {
+            Allow: 'GET, OPTIONS',
+            'Cache-Control': 'no-store',
+          };
+          if (request.method === 'HEAD') {
+            return new Response(null, {
+              status: 405,
+              headers: {
+                'Content-Type': 'application/json; charset=utf-8',
+                ...CORS_HEADERS,
+                ...allowHeaders,
+              },
+            });
+          }
+          return jsonError(
+            405,
+            'METHOD_NOT_ALLOWED',
+            'Use GET for R2 evidence.',
+            undefined,
+            allowHeaders,
+          );
+        }
+
+        const nowMs = getNowMs();
+        if (!env.SHUTTERPULSE_KV || typeof env.SHUTTERPULSE_KV.get !== 'function') {
+          return jsonError(
+            503,
+            'R2_SOURCE_UNAVAILABLE',
+            'Canary history is temporarily unavailable.',
+            undefined,
+            { 'Cache-Control': 'no-store' },
+          );
+        }
+
+        let rawText: string | null;
+        try {
+          rawText = await env.SHUTTERPULSE_KV.get(KV_KEYS.CANARY_HISTORY, 'text');
+        } catch {
+          return jsonError(
+            503,
+            'R2_SOURCE_UNAVAILABLE',
+            'Canary history is temporarily unavailable.',
+            undefined,
+            { 'Cache-Control': 'no-store' },
+          );
+        }
+
+        let parsedHistory: unknown[] | null = null;
+        if (rawText !== null) {
+          if (typeof rawText !== 'string') {
+            return jsonError(
+              503,
+              'R2_SOURCE_INVALID',
+              'Canary history is invalid.',
+              undefined,
+              { 'Cache-Control': 'no-store' },
+            );
+          }
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(rawText);
+          } catch {
+            return jsonError(
+              503,
+              'R2_SOURCE_INVALID',
+              'Canary history is invalid.',
+              undefined,
+              { 'Cache-Control': 'no-store' },
+            );
+          }
+          if (!Array.isArray(parsed) || parsed.length > MAX_CANARY_HISTORY) {
+            return jsonError(
+              503,
+              'R2_SOURCE_INVALID',
+              'Canary history is invalid.',
+              undefined,
+              { 'Cache-Control': 'no-store' },
+            );
+          }
+          parsedHistory = parsed;
+        }
+
+        const report = buildR2EvidenceReport(parsedHistory, nowMs);
+        return new Response(JSON.stringify(report, null, 2), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="shutterpulse-r2-evidence.json"',
+            'Cache-Control': 'no-store',
             ...CORS_HEADERS,
           },
         });

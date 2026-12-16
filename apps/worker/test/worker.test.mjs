@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorkerHandler, constantTimeEqual } from '../dist/index.js';
+import { buildR2EvidenceReport } from '../dist/r2-evidence.js';
+import { isChiadoBootnodeOutageStall } from '@shutterpulse/shared';
 import { MIN_EFFECTIVE_GAS_PRICE_WEI, probeSignerBalance, runPulseProbes } from '../dist/probes.js';
 import {
   KV_KEYS,
@@ -839,6 +841,785 @@ test('GET /api/export/sla supports JSON & RFC 4180 CSV with strict private-IP re
   // 3. Invalid format returns 400
   const badRes = await worker.fetch(new Request('https://pulse.test/api/export/sla?format=xml'), env);
   assert.equal(badRes.status, 400);
+});
+
+// --- R2 Evidence Export Regression Suite (14 tests per w4-shutter-design-spec.md Section 7) ---
+
+const R2_URL = 'https://pulse.test/api/report/r2-evidence.json';
+const R2_FIXED_NOW_ISO = '2026-12-16T18:00:00.000Z';
+const R2_FIXED_NOW_MS = Date.parse(R2_FIXED_NOW_ISO);
+const R2_BASE_POST_MS = Date.parse('2026-12-12T00:00:00.000Z');
+
+function createTrackedKV(initialEntries = {}) {
+  const base = createMemoryKV();
+  for (const [k, v] of Object.entries(initialEntries)) {
+    base.store.set(k, v);
+  }
+  const getCalls = [];
+  let deleteCount = 0;
+  return {
+    store: base.store,
+    getCalls,
+    get putCount() {
+      return base.putCount;
+    },
+    get deleteCount() {
+      return deleteCount;
+    },
+    snapshot() {
+      return Array.from(base.store.entries());
+    },
+    async get(key, type = 'text') {
+      getCalls.push({ key, type });
+      return base.get(key, type);
+    },
+    async put(key, value) {
+      return base.put(key, value);
+    },
+    async delete(key) {
+      deleteCount++;
+      return base.delete(key);
+    },
+  };
+}
+
+function createR2Worker(nowMs = R2_FIXED_NOW_MS) {
+  let fetchCalled = 0;
+  const worker = createWorkerHandler({
+    nowMs: () => nowMs,
+    fetchImpl: async (input) => {
+      fetchCalled++;
+      throw new Error(`Unexpected external fetch during R2 evidence export: ${String(input)}`);
+    },
+  });
+  return {
+    worker,
+    get fetchCalled() {
+      return fetchCalled;
+    },
+  };
+}
+
+function r2Ts(minuteOffset, baseMs = R2_BASE_POST_MS) {
+  return new Date(baseMs + minuteOffset * 60_000).toISOString();
+}
+
+function makeR2Pass(id, timestamp, releaseMs = 6287, overrides = {}) {
+  return makeCanaryPayload({
+    run_id: id,
+    timestamp,
+    pass: true,
+    failed_stage: null,
+    plaintext_match: true,
+    api_decrypt_commitment_match: true,
+    key_release_delay_ms: releaseMs,
+    ...overrides,
+  });
+}
+
+function makeR2Fail(id, timestamp, stage, releaseMs = null, overrides = {}) {
+  return makeCanaryPayload({
+    run_id: id,
+    timestamp,
+    pass: false,
+    failed_stage: stage,
+    plaintext_match: false,
+    api_decrypt_commitment_match: false,
+    key_release_delay_ms: releaseMs,
+    ...overrides,
+  });
+}
+
+function assertR2Invariants(report) {
+  assert.equal(report.schemaVersion, 'shutterpulse-r2-evidence-v1');
+  assert.equal(report.service, 'shutterpulse');
+  assert.equal(report.network, 'chiado');
+  assert.equal(report.noticeAtMs, 30_000);
+  assert.equal(report.percentileMethod, 'nearest-rank');
+  assert.equal(
+    report.history.rowsRead,
+    report.runs.length + report.history.duplicateRows + report.history.excludedRows,
+  );
+  assert.equal(
+    report.all.total,
+    report.preOutage.total + report.outage.total + report.postRecovery.total,
+  );
+  for (const cohort of [report.all, report.preOutage, report.outage, report.postRecovery]) {
+    assert.equal(
+      cohort.total,
+      cohort.decrypted +
+        cohort.preKeyFailures +
+        cohort.pollStalls +
+        cohort.postKeyFailures +
+        cohort.unknown,
+    );
+    assert.ok(cohort.apiMatched <= cohort.decrypted);
+    assert.equal(cohort.release.untimed, cohort.decrypted + cohort.postKeyFailures - cohort.release.n);
+  }
+}
+
+test('01 · attachment reads one history key', async () => {
+  const kv = createTrackedKV({
+    [KV_KEYS.CANARY_HISTORY]: JSON.stringify([makeR2Pass('p-1', r2Ts(0), 6287)]),
+    [KV_KEYS.CANARY_LATEST]: JSON.stringify(makeR2Pass('latest-unused', r2Ts(1), 1111)),
+  });
+  const before = kv.snapshot();
+  const { worker, fetchCalled } = createR2Worker();
+  const env = { SHUTTERPULSE_KV: kv };
+
+  const res1 = await worker.fetch(new Request(R2_URL), env);
+  assert.equal(res1.status, 200);
+  assert.equal(res1.headers.get('content-type'), 'application/json; charset=utf-8');
+  assert.equal(
+    res1.headers.get('content-disposition'),
+    'attachment; filename="shutterpulse-r2-evidence.json"',
+  );
+  assert.equal(res1.headers.get('cache-control'), 'no-store');
+  assert.equal(res1.headers.get('access-control-allow-origin'), '*');
+  assert.equal(res1.headers.get('x-content-type-options'), 'nosniff');
+
+  const text1 = await res1.text();
+  const body1 = JSON.parse(text1);
+  assert.equal('ok' in body1, false);
+  assert.equal('data' in body1, false);
+  assert.equal(body1.generatedAt, R2_FIXED_NOW_ISO);
+  assertR2Invariants(body1);
+
+  assert.equal(kv.getCalls.length, 1);
+  assert.deepEqual(kv.getCalls[0], { key: KV_KEYS.CANARY_HISTORY, type: 'text' });
+
+  const res2 = await worker.fetch(new Request(`${R2_URL}?format=csv&ignored=1`), env);
+  assert.equal(res2.status, 200);
+  assert.equal(res2.headers.get('content-type'), 'application/json; charset=utf-8');
+  assert.equal(
+    res2.headers.get('content-disposition'),
+    'attachment; filename="shutterpulse-r2-evidence.json"',
+  );
+  assert.equal(res2.headers.get('cache-control'), 'no-store');
+  const text2 = await res2.text();
+  assert.equal(text2, text1);
+
+  assert.equal(kv.getCalls.length, 2);
+  assert.deepEqual(kv.getCalls[1], { key: KV_KEYS.CANARY_HISTORY, type: 'text' });
+  assert.equal(kv.putCount, 0);
+  assert.equal(kv.deleteCount, 0);
+  assert.equal(fetchCalled, 0);
+  assert.deepEqual(kv.snapshot(), before);
+});
+
+test('02 · missing empty and bad storage differ', async () => {
+  const { worker, fetchCalled } = createR2Worker();
+
+  // Missing key vs stored empty array
+  for (const [label, seed] of [
+    ['missing', undefined],
+    ['empty', '[]'],
+  ]) {
+    const kv = createTrackedKV(seed === undefined ? {} : { [KV_KEYS.CANARY_HISTORY]: seed });
+    const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assertR2Invariants(body);
+    assert.equal(body.history.state, label);
+    assert.equal(body.history.rowsRead, 0);
+    assert.equal(body.history.atCapacity, false);
+    for (const c of [body.all, body.preOutage, body.outage, body.postRecovery]) {
+      assert.equal(c.total, 0);
+      assert.equal(c.passRatePct, null);
+      assert.equal(c.release.n, 0);
+      assert.equal(c.release.p50Ms, null);
+      assert.equal(c.release.p90Ms, null);
+      assert.equal(c.release.p99Ms, null);
+      assert.equal(c.release.medianMs, null);
+      assert.equal(c.release.maxMs, null);
+      assert.equal(c.release.atOrAbove30s, 0);
+    }
+    assert.equal(body.continuity.firstAt, null);
+    assert.equal(body.continuity.lastAt, null);
+    assert.equal(body.continuity.trailingPasses, 0);
+    assert.equal(body.continuity.allObservedDecrypted, null);
+    assert.equal(body.comparison.state, 'no_post_runs');
+    assert.equal(body.comparison.n, 0);
+    assert.equal(body.comparison.medianDeltaMs, null);
+    assert.equal(body.comparison.maxDeltaMs, null);
+    assert.equal(body.benchmark.medianMs, 6400);
+    assert.equal(body.benchmark.maxMs, 14800);
+    assert.equal(body.benchmark.issueP50Ms, 6370);
+    assert.equal(body.benchmark.rounds, 1437);
+    assert.equal(body.benchmark.pollIntervalMs, 2000);
+    assert.equal(body.benchmark.forumReplyUrl, 'https://shutternetwork.discourse.group/t/1093/2');
+  }
+
+  // Invalid stored values -> 503 R2_SOURCE_INVALID
+  const fortyNineRows = Array.from({ length: 49 }, (_, i) => makeR2Pass(`r-${i}`, r2Ts(i), 5000));
+  const invalidPayloads = ['null', '{}', '{broken json', JSON.stringify(fortyNineRows)];
+  for (const bad of invalidPayloads) {
+    const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: bad });
+    const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get('content-type'), 'application/json; charset=utf-8');
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.equal(res.headers.get('content-disposition'), null);
+    const errBody = await res.json();
+    assert.equal(errBody.ok, false);
+    assert.equal(errBody.error.code, 'R2_SOURCE_INVALID');
+    assert.equal(errBody.error.message, 'Canary history is invalid.');
+    assert.equal('details' in errBody.error, false);
+  }
+  assert.equal(fetchCalled, 0);
+});
+
+test('03 · read failure never becomes empty', async () => {
+  const { worker, fetchCalled } = createR2Worker();
+
+  // Missing KV binding
+  const resNoKv = await worker.fetch(new Request(R2_URL), {});
+  assert.equal(resNoKv.status, 503);
+  assert.equal(resNoKv.headers.get('content-type'), 'application/json; charset=utf-8');
+  assert.equal(resNoKv.headers.get('cache-control'), 'no-store');
+  assert.equal(resNoKv.headers.get('content-disposition'), null);
+  const bodyNoKv = await resNoKv.json();
+  assert.equal(bodyNoKv.ok, false);
+  assert.equal(bodyNoKv.error.code, 'R2_SOURCE_UNAVAILABLE');
+  assert.equal(bodyNoKv.error.message, 'Canary history is temporarily unavailable.');
+  assert.equal('details' in bodyNoKv.error, false);
+
+  // KV get throws with sensitive secret marker
+  const secretMarker = 'PRIVATE_KV_INTERNAL_ERR_88421';
+  const throwingKv = {
+    async get() {
+      throw new Error(secretMarker);
+    },
+    async put() {},
+    async delete() {},
+  };
+  const resThrow = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: throwingKv });
+  assert.equal(resThrow.status, 503);
+  assert.equal(resThrow.headers.get('content-type'), 'application/json; charset=utf-8');
+  assert.equal(resThrow.headers.get('cache-control'), 'no-store');
+  assert.equal(resThrow.headers.get('content-disposition'), null);
+  const rawThrowText = await resThrow.text();
+  assert.equal(rawThrowText.includes(secretMarker), false);
+  const bodyThrow = JSON.parse(rawThrowText);
+  assert.equal(bodyThrow.ok, false);
+  assert.equal(bodyThrow.error.code, 'R2_SOURCE_UNAVAILABLE');
+  assert.equal(bodyThrow.error.message, 'Canary history is temporarily unavailable.');
+  assert.equal('details' in bodyThrow.error, false);
+  assert.equal(fetchCalled, 0);
+});
+
+test('04 · UTC boundaries are inclusive', async () => {
+  const rows = [
+    makeR2Fail('b-post', '2026-12-11T23:00:00.001Z', 'poll_decryption_key'),
+    makeR2Fail('b-end-kst', '2026-12-12T08:00:00+09:00', 'poll_decryption_key'),
+    makeR2Fail('b-start', '2026-12-07T00:00:00Z', 'poll_decryption_key'),
+    makeR2Fail('b-pre', '2026-12-06T23:59:59.999Z', 'poll_decryption_key'),
+  ];
+  const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
+  const { worker } = createR2Worker();
+
+  const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assertR2Invariants(body);
+
+  assert.equal(body.preOutage.total, 1);
+  assert.equal(body.preOutage.pollStalls, 1);
+  assert.equal(body.outage.total, 2);
+  assert.equal(body.outage.pollStalls, 2);
+  assert.equal(body.postRecovery.total, 1);
+  assert.equal(body.postRecovery.pollStalls, 1);
+
+  const sharedStallCount = body.runs.filter((r) =>
+    isChiadoBootnodeOutageStall({
+      network: 'chiado',
+      pass: false,
+      failed_stage: r.outcome === 'poll_decryption_key' ? 'poll_decryption_key' : null,
+      timestamp: r.startedAt,
+    }),
+  ).length;
+  assert.equal(sharedStallCount, body.outage.pollStalls);
+
+  assert.equal(body.continuity.firstAt, '2026-12-11T23:00:00.001Z');
+  assert.equal(body.continuity.lastAt, '2026-12-11T23:00:00.001Z');
+  assert.equal(body.postRecovery.passRatePct, 0);
+  assert.equal(body.continuity.trailingPasses, 0);
+  assert.equal(body.continuity.allObservedDecrypted, false);
+  assert.equal(body.comparison.state, 'no_timed_releases');
+  assert.equal(body.comparison.medianDeltaMs, null);
+  assert.equal(body.comparison.maxDeltaMs, null);
+});
+
+test('05 · stage separation preserves received keys', async () => {
+  const dec9 = Date.parse('2026-12-09T00:00:00.000Z');
+  const rows = [
+    makeR2Fail('s-reg', r2Ts(0, dec9), 'register_identity', null),
+    makeR2Fail('s-get', r2Ts(1, dec9), 'get_data', null),
+    makeR2Fail('s-enc', r2Ts(2, dec9), 'encrypt', null),
+    makeR2Fail('s-poll', r2Ts(3, dec9), 'poll_decryption_key', 120_000),
+    makeR2Fail('s-dec', r2Ts(4, dec9), 'decrypt', 5000),
+    makeR2Fail('s-ver', r2Ts(5, dec9), 'verify_plaintext', 7000),
+    makeR2Pass('s-ok', r2Ts(6, dec9), 9000),
+  ];
+  const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
+  const { worker } = createR2Worker();
+
+  const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assertR2Invariants(body);
+
+  assert.equal(body.outage.total, 7);
+  assert.equal(body.outage.preKeyFailures, 3);
+  assert.equal(body.outage.pollStalls, 1);
+  assert.equal(body.outage.postKeyFailures, 2);
+  assert.equal(body.outage.decrypted, 1);
+  assert.equal(body.outage.passRatePct, 14.29);
+  assert.equal(body.outage.release.n, 3);
+  assert.equal(body.outage.release.p50Ms, 7000);
+  assert.equal(body.outage.release.maxMs, 9000);
+  assert.equal(body.outage.release.atOrAbove30s, 0);
+  assert.equal(body.runs.find((r) => r.outcome === 'poll_decryption_key').releaseMs, null);
+
+  assert.equal(body.postRecovery.total, 0);
+  assert.equal(body.comparison.state, 'no_post_runs');
+  assert.equal(body.comparison.n, 0);
+  assert.equal(body.comparison.medianDeltaMs, null);
+  assert.equal(body.comparison.maxDeltaMs, null);
+});
+
+test('06 · dated seven-run reference', async () => {
+  const dec8 = Date.parse('2026-12-08T00:00:00.000Z');
+  const postDelays = [5712, 5866, 6008, 6287, 7273, 11876, 13328];
+  const rows = [
+    makeR2Pass('post-6', r2Ts(6), postDelays[6]),
+    makeR2Fail('out-2', r2Ts(2, dec8), 'poll_decryption_key'),
+    makeR2Pass('post-0', r2Ts(0), postDelays[0]),
+    makeR2Fail('out-0', r2Ts(0, dec8), 'poll_decryption_key'),
+    makeR2Pass('post-4', r2Ts(4), postDelays[4]),
+    makeR2Fail('out-5', r2Ts(5, dec8), 'poll_decryption_key'),
+    makeR2Pass('post-2', r2Ts(2), postDelays[2]),
+    makeR2Fail('out-1', r2Ts(1, dec8), 'poll_decryption_key'),
+    makeR2Pass('post-5', r2Ts(5), postDelays[5]),
+    makeR2Fail('out-4', r2Ts(4, dec8), 'poll_decryption_key'),
+    makeR2Pass('post-1', r2Ts(1), postDelays[1]),
+    makeR2Fail('out-3', r2Ts(3, dec8), 'poll_decryption_key'),
+    makeR2Pass('post-3', r2Ts(3), postDelays[3]),
+  ];
+  const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
+  const { worker } = createR2Worker();
+
+  const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assertR2Invariants(body);
+
+  assert.equal(body.all.decrypted, 7);
+  assert.equal(body.all.total, 13);
+  assert.equal(body.all.passRatePct, 53.85);
+  assert.equal(body.outage.decrypted, 0);
+  assert.equal(body.outage.total, 6);
+  assert.equal(body.outage.pollStalls, 6);
+  assert.equal(body.outage.passRatePct, 0);
+  assert.equal(body.postRecovery.decrypted, 7);
+  assert.equal(body.postRecovery.total, 7);
+  assert.equal(body.postRecovery.passRatePct, 100);
+  assert.equal(body.postRecovery.apiMatched, 7);
+  assert.equal(body.continuity.allObservedDecrypted, true);
+  assert.equal(body.continuity.trailingPasses, 7);
+  assert.equal(body.postRecovery.release.p50Ms, 6287);
+  assert.equal(body.postRecovery.release.p90Ms, 13328);
+  assert.equal(body.postRecovery.release.p99Ms, 13328);
+  assert.equal(body.postRecovery.release.medianMs, 6287);
+  assert.equal(body.postRecovery.release.maxMs, 13328);
+  assert.equal(body.postRecovery.release.atOrAbove30s, 0);
+  assert.equal(body.comparison.state, 'observed');
+  assert.equal(body.comparison.medianDeltaMs, -113);
+  assert.equal(body.comparison.maxDeltaMs, -1472);
+});
+
+test('07 · even sample separates rank from median', async () => {
+  const dec8 = Date.parse('2026-12-08T00:00:00.000Z');
+  const postDelays = [5712, 5866, 6008, 6287, 7273, 11876, 13328];
+  const rows = [
+    ...Array.from({ length: 6 }, (_, i) => makeR2Fail(`out-${i}`, r2Ts(i, dec8), 'poll_decryption_key')),
+    ...postDelays.map((ms, i) => makeR2Pass(`post-${i}`, r2Ts(i), ms)),
+    makeR2Pass('post-7', '2026-12-16T12:00:00.000Z', 5992),
+  ];
+  const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
+  const { worker } = createR2Worker();
+
+  const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assertR2Invariants(body);
+
+  assert.equal(body.all.decrypted, 8);
+  assert.equal(body.all.total, 14);
+  assert.equal(body.all.passRatePct, 57.14);
+  assert.equal(body.postRecovery.decrypted, 8);
+  assert.equal(body.postRecovery.total, 8);
+  assert.equal(body.continuity.trailingPasses, 8);
+  assert.equal(body.continuity.allObservedDecrypted, true);
+  assert.equal(body.postRecovery.release.p50Ms, 6008);
+  assert.equal(body.postRecovery.release.medianMs, 6147.5);
+  assert.equal(body.postRecovery.release.p90Ms, 13328);
+  assert.equal(body.postRecovery.release.p99Ms, 13328);
+  assert.equal(body.postRecovery.release.maxMs, 13328);
+  assert.equal(body.comparison.medianDeltaMs, -252.5);
+  assert.equal(body.comparison.maxDeltaMs, -1472);
+  assert.equal(body.benchmark.medianMs, 6400);
+  assert.equal(body.benchmark.maxMs, 14800);
+  assert.equal(body.benchmark.issueP50Ms, 6370);
+});
+
+test('08 · nearest rank and exact threshold', async () => {
+  const delays = [30001, 4000, 0, 29999, 1000, 6000, 30000, 2000, 5000, 3000];
+  const rows = delays.map((ms, i) => makeR2Pass(`d-${i}`, r2Ts(i), ms));
+  const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
+  const { worker } = createR2Worker();
+
+  const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assertR2Invariants(body);
+
+  assert.equal(body.postRecovery.release.n, 10);
+  assert.equal(body.postRecovery.release.p50Ms, 4000);
+  assert.equal(body.postRecovery.release.medianMs, 4500);
+  assert.equal(body.postRecovery.release.p90Ms, 30000);
+  assert.equal(body.postRecovery.release.p99Ms, 30001);
+  assert.equal(body.postRecovery.release.atOrAbove30s, 2);
+
+  // Single 0ms sub-case
+  const kvZero = createTrackedKV({
+    [KV_KEYS.CANARY_HISTORY]: JSON.stringify([makeR2Pass('zero-only', r2Ts(0), 0)]),
+  });
+  const resZero = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kvZero });
+  assert.equal(resZero.status, 200);
+  const zeroBody = await resZero.json();
+  assertR2Invariants(zeroBody);
+  assert.equal(zeroBody.postRecovery.release.p50Ms, 0);
+  assert.equal(zeroBody.postRecovery.release.p90Ms, 0);
+  assert.equal(zeroBody.postRecovery.release.p99Ms, 0);
+  assert.equal(zeroBody.postRecovery.release.medianMs, 0);
+  assert.equal(zeroBody.postRecovery.release.maxMs, 0);
+  assert.equal(zeroBody.postRecovery.release.atOrAbove30s, 0);
+  assert.equal(zeroBody.comparison.medianDeltaMs, -6400);
+  assert.equal(zeroBody.comparison.maxDeltaMs, -14800);
+});
+
+test('09 · recovery streak is a suffix', async () => {
+  const baseRows = [
+    makeR2Pass('r-3', r2Ts(3), 6400, { api_decrypt_commitment_match: false }),
+    makeR2Pass('r-0', r2Ts(0), 6100),
+    makeR2Pass('r-2', r2Ts(2), 6200),
+    makeR2Fail('r-1', r2Ts(1), 'register_identity'),
+  ];
+  const { worker } = createR2Worker();
+
+  const kv1 = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(baseRows) });
+  const res1 = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv1 });
+  assert.equal(res1.status, 200);
+  const body1 = await res1.json();
+  assertR2Invariants(body1);
+
+  assert.equal(body1.postRecovery.decrypted, 3);
+  assert.equal(body1.postRecovery.total, 4);
+  assert.equal(body1.postRecovery.passRatePct, 75);
+  assert.equal(body1.postRecovery.apiMatched, 2);
+  assert.equal(body1.continuity.trailingPasses, 2);
+  assert.equal(body1.continuity.allObservedDecrypted, false);
+
+  const kv2 = createTrackedKV({
+    [KV_KEYS.CANARY_HISTORY]: JSON.stringify([
+      ...baseRows,
+      makeR2Fail('r-4', r2Ts(4), 'decrypt', 6500),
+    ]),
+  });
+  const res2 = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv2 });
+  assert.equal(res2.status, 200);
+  const body2 = await res2.json();
+  assertR2Invariants(body2);
+
+  assert.equal(body2.postRecovery.decrypted, 3);
+  assert.equal(body2.postRecovery.total, 5);
+  assert.equal(body2.continuity.trailingPasses, 0);
+  assert.equal(body2.postRecovery.release.n, 4);
+  assert.equal(body2.postRecovery.postKeyFailures, 1);
+  assert.equal(body2.postRecovery.pollStalls, 0);
+});
+
+test('10 · missing times never invent a release', async () => {
+  const omitted = makeR2Pass('m-4', r2Ts(4), 6000);
+  delete omitted.key_release_delay_ms;
+  const rows = [
+    makeR2Pass('m-0', r2Ts(0), null),
+    makeR2Pass('m-1', r2Ts(1), -1),
+    makeR2Pass('m-2', r2Ts(2), '6400'),
+    makeR2Pass('m-3', r2Ts(3), 1.5),
+    omitted,
+  ];
+  const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
+  const { worker } = createR2Worker();
+
+  const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assertR2Invariants(body);
+
+  assert.equal(body.postRecovery.decrypted, 5);
+  assert.equal(body.postRecovery.total, 5);
+  assert.equal(body.continuity.allObservedDecrypted, true);
+  assert.equal(body.history.state, 'partial');
+  assert.equal(body.postRecovery.release.n, 0);
+  assert.equal(body.postRecovery.release.untimed, 5);
+  assert.equal(body.postRecovery.release.p50Ms, null);
+  assert.equal(body.postRecovery.release.p90Ms, null);
+  assert.equal(body.postRecovery.release.p99Ms, null);
+  assert.equal(body.postRecovery.release.medianMs, null);
+  assert.equal(body.postRecovery.release.maxMs, null);
+  assert.equal(body.comparison.state, 'no_timed_releases');
+  assert.equal(body.comparison.medianDeltaMs, null);
+  assert.equal(body.comparison.maxDeltaMs, null);
+
+  // Direct pure-function check for NaN and Infinity (JSON.stringify would coerce them to null)
+  const pureReport = buildR2EvidenceReport(
+    [
+      makeR2Pass('nan-1', r2Ts(0), Number.NaN),
+      makeR2Pass('inf-1', r2Ts(1), Number.POSITIVE_INFINITY),
+      makeR2Pass('ninf-1', r2Ts(2), Number.NEGATIVE_INFINITY),
+    ],
+    R2_FIXED_NOW_MS,
+  );
+  assertR2Invariants(pureReport);
+  assert.equal(pureReport.postRecovery.decrypted, 3);
+  assert.equal(pureReport.postRecovery.release.n, 0);
+  assert.equal(pureReport.postRecovery.release.untimed, 3);
+  assert.equal(pureReport.continuity.allObservedDecrypted, true);
+  assert.equal(pureReport.history.state, 'partial');
+});
+
+test('11 · identity conflicts and invalid rows', async () => {
+  const { worker } = createR2Worker();
+
+  const rows = [
+    makeR2Pass('A', r2Ts(0), 6000),
+    makeR2Pass('A', r2Ts(0), 6000),
+    makeR2Pass('B', r2Ts(1), 6500),
+    makeR2Fail('B', r2Ts(1), 'decrypt', 6500),
+    makeR2Pass('bad-time', '2026-02-30T00:00:00Z', 6000),
+    makeR2Pass('future-time', '2026-12-16T18:00:00.001Z', 6000),
+    makeR2Pass('other-net', r2Ts(2), 6000, { network: 'mainnet' }),
+  ];
+  const kv1 = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
+  const res1 = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv1 });
+  assert.equal(res1.status, 200);
+  const body1 = await res1.json();
+  assertR2Invariants(body1);
+
+  assert.equal(body1.history.rowsRead, 7);
+  assert.equal(body1.history.duplicateRows, 1);
+  assert.equal(body1.history.excludedRows, 5);
+  assert.equal(body1.runs.length, 1);
+  assert.equal(body1.history.state, 'partial');
+  assert.equal(body1.postRecovery.decrypted, 1);
+  assert.equal(body1.postRecovery.total, 1);
+  assert.equal(body1.continuity.allObservedDecrypted, null);
+  assert.equal(body1.comparison.state, 'partial');
+
+  // Excluded-only rows -> no_eligible
+  const kvOnlyExcluded = createTrackedKV({
+    [KV_KEYS.CANARY_HISTORY]: JSON.stringify([
+      makeR2Pass('bad-1', '2026-12-12T24:00:00Z', 6000),
+      makeR2Pass('bad-2', '2026-12-12T00:00:60Z', 6000),
+      makeR2Pass('bad-3', '2026-12-12T00:00:00', 6000),
+      makeR2Pass('bad-4', '2026-12-12T00:00:00+14:01', 6000),
+    ]),
+  });
+  const resExcl = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kvOnlyExcluded });
+  assert.equal(resExcl.status, 200);
+  const bodyExcl = await resExcl.json();
+  assertR2Invariants(bodyExcl);
+  assert.equal(bodyExcl.history.state, 'no_eligible');
+  assert.equal(bodyExcl.runs.length, 0);
+
+  // Same timestamp, distinct IDs A (fail) and B (pass) -> UTF-16 order puts A before B, trailingPasses 1
+  const sameTime = r2Ts(10);
+  const kvTie = createTrackedKV({
+    [KV_KEYS.CANARY_HISTORY]: JSON.stringify([
+      makeR2Pass('B', sameTime, 6100),
+      makeR2Fail('A', sameTime, 'register_identity'),
+    ]),
+  });
+  const resTie = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kvTie });
+  assert.equal(resTie.status, 200);
+  const bodyTie = await resTie.json();
+  assertR2Invariants(bodyTie);
+  assert.equal(bodyTie.runs[0].outcome, 'register_identity');
+  assert.equal(bodyTie.runs[1].outcome, 'decrypted');
+  assert.equal(bodyTie.continuity.trailingPasses, 1);
+});
+
+test('12 · inconsistent pass is unknown', async () => {
+  const { worker } = createR2Worker();
+  const baseRows = [
+    makeR2Pass('u-1', r2Ts(0), 6100, { plaintext_match: false }),
+    makeR2Pass('u-2', r2Ts(1), 6400, { api_decrypt_commitment_match: false }),
+  ];
+
+  const kv1 = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(baseRows) });
+  const res1 = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv1 });
+  assert.equal(res1.status, 200);
+  const body1 = await res1.json();
+  assertR2Invariants(body1);
+
+  assert.equal(body1.postRecovery.total, 2);
+  assert.equal(body1.postRecovery.unknown, 1);
+  assert.equal(body1.postRecovery.decrypted, 1);
+  assert.equal(body1.postRecovery.apiMatched, 0);
+  assert.equal(body1.postRecovery.passRatePct, 50);
+  assert.equal(body1.continuity.trailingPasses, 1);
+  assert.equal(body1.continuity.allObservedDecrypted, null);
+  assert.equal(body1.postRecovery.release.n, 1);
+  assert.equal(body1.postRecovery.release.p50Ms, 6400);
+  assert.equal(body1.postRecovery.release.p90Ms, 6400);
+  assert.equal(body1.postRecovery.release.p99Ms, 6400);
+  assert.equal(body1.postRecovery.release.medianMs, 6400);
+  assert.equal(body1.postRecovery.release.maxMs, 6400);
+  assert.equal(body1.comparison.medianDeltaMs, 0);
+  assert.equal(body1.comparison.maxDeltaMs, -8400);
+
+  // Adding a known failure makes continuity.allObservedDecrypted false
+  const kv2 = createTrackedKV({
+    [KV_KEYS.CANARY_HISTORY]: JSON.stringify([
+      ...baseRows,
+      makeR2Fail('u-3', r2Ts(2), 'register_identity'),
+    ]),
+  });
+  const res2 = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv2 });
+  assert.equal(res2.status, 200);
+  const body2 = await res2.json();
+  assertR2Invariants(body2);
+  assert.equal(body2.continuity.allObservedDecrypted, false);
+});
+
+test('13 · bounded and scrubbed evidence', async () => {
+  const secretRunId = 'SECRET_RUN_ID_MARKER_';
+  const secretIdentity = '0x' + 'cc'.repeat(32);
+  const secretErr = 'SECRET_ERROR_LOG_9911';
+  const secretExtra = 'SECRET_EXTRA_FIELD_7722';
+  const upperHexHash = '0x' + 'AB'.repeat(32);
+
+  const rows = Array.from({ length: 48 }, (_, i) =>
+    makeR2Pass(`${secretRunId}${String(i).padStart(2, '0')}`, r2Ts(i), (i + 1) * 1000, {
+      identity: secretIdentity,
+      sanitized_error: secretErr,
+      extra_secret_prop: secretExtra,
+      tx_hash: i === 0 ? 'not-a-valid-hash' : i === 1 ? upperHexHash : '0x' + '12'.repeat(32),
+    }),
+  );
+
+  const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
+  const { worker } = createR2Worker();
+
+  const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+  assert.equal(res.status, 200);
+  const rawText = await res.text();
+  assert.equal(rawText.includes(secretRunId), false);
+  assert.equal(rawText.includes(secretIdentity), false);
+  assert.equal(rawText.includes(secretErr), false);
+  assert.equal(rawText.includes(secretExtra), false);
+
+  const body = JSON.parse(rawText);
+  assertR2Invariants(body);
+  assert.equal(body.history.atCapacity, true);
+  assert.equal(body.history.rowsRead, 48);
+  assert.equal(body.all.total, 48);
+  assert.equal(body.postRecovery.total, 48);
+  assert.equal(body.postRecovery.decrypted, 48);
+  assert.equal(body.outage.total, 0);
+  assert.equal(body.outage.passRatePct, null);
+  assert.equal(body.postRecovery.release.p50Ms, 24000);
+  assert.equal(body.postRecovery.release.p90Ms, 44000);
+  assert.equal(body.postRecovery.release.p99Ms, 48000);
+  assert.equal(body.postRecovery.release.medianMs, 24500);
+  assert.equal(body.postRecovery.release.atOrAbove30s, 19);
+
+  const expectedKeys = ['startedAt', 'eon', 'txHash', 'outcome', 'apiMatched', 'releaseMs'];
+  for (const row of body.runs) {
+    assert.deepEqual(Object.keys(row), expectedKeys);
+  }
+  assert.equal(body.runs[0].txHash, null);
+  assert.equal(body.runs[1].txHash, upperHexHash.toLowerCase());
+});
+
+test('14 · method isolation and SLA regression', async () => {
+  const kv = createTrackedKV({
+    [KV_KEYS.CANARY_HISTORY]: JSON.stringify([makeR2Pass('sla-reg-1', r2Ts(0), 6000)]),
+  });
+  const { worker, fetchCalled } = createR2Worker();
+  const env = { SHUTTERPULSE_KV: kv };
+
+  // OPTIONS -> 204, 0 KV reads
+  const optRes = await worker.fetch(new Request(R2_URL, { method: 'OPTIONS' }), env);
+  assert.equal(optRes.status, 204);
+  assert.equal(await optRes.text(), '');
+  assert.equal(optRes.headers.get('access-control-allow-origin'), '*');
+
+  // HEAD -> 405, empty body, Allow: GET, OPTIONS, no-store, no attachment, 0 KV reads
+  const headRes = await worker.fetch(new Request(R2_URL, { method: 'HEAD' }), env);
+  assert.equal(headRes.status, 405);
+  assert.equal(await headRes.text(), '');
+  assert.equal(headRes.headers.get('allow'), 'GET, OPTIONS');
+  assert.equal(headRes.headers.get('cache-control'), 'no-store');
+  assert.equal(headRes.headers.get('content-disposition'), null);
+
+  // POST -> 405, JSON METHOD_NOT_ALLOWED, Allow: GET, OPTIONS, no-store, no attachment, 0 KV reads
+  const postRes = await worker.fetch(new Request(R2_URL, { method: 'POST' }), env);
+  assert.equal(postRes.status, 405);
+  assert.equal(postRes.headers.get('allow'), 'GET, OPTIONS');
+  assert.equal(postRes.headers.get('cache-control'), 'no-store');
+  assert.equal(postRes.headers.get('content-disposition'), null);
+  const postBody = await postRes.json();
+  assert.equal(postBody.ok, false);
+  assert.equal(postBody.error.code, 'METHOD_NOT_ALLOWED');
+  assert.equal(postBody.error.message, 'Use GET for R2 evidence.');
+
+  // Near-miss paths -> 404, 0 KV reads
+  for (const wrongUrl of [
+    `${R2_URL}/`,
+    'https://pulse.test/api/report/R2-evidence.json',
+    'https://pulse.test/api/report/r2-evidence',
+  ]) {
+    const wrongRes = await worker.fetch(new Request(wrongUrl), env);
+    assert.equal(wrongRes.status, 404);
+    const wrongBody = await wrongRes.json();
+    assert.equal(wrongBody.error.code, 'NOT_FOUND');
+  }
+
+  assert.equal(kv.getCalls.length, 0);
+
+  // Existing SLA JSON & CSV export remain unchanged
+  const slaJsonRes = await worker.fetch(new Request('https://pulse.test/api/export/sla?format=json'), env);
+  assert.equal(slaJsonRes.status, 200);
+  assert.equal(
+    slaJsonRes.headers.get('content-disposition'),
+    'attachment; filename="shutterpulse-sla-export.json"',
+  );
+  const slaJson = await slaJsonRes.json();
+  assert.equal(slaJson.schemaVersion, 'shutterpulse-sla-v1');
+  assert.equal(slaJson.recentCanaries.length, 1);
+
+  const slaCsvRes = await worker.fetch(new Request('https://pulse.test/api/export/sla?format=csv'), env);
+  assert.equal(slaCsvRes.status, 200);
+  assert.equal(
+    slaCsvRes.headers.get('content-disposition'),
+    'attachment; filename="shutterpulse-sla-export.csv"',
+  );
+  const slaCsv = await slaCsvRes.text();
+  assert.ok(slaCsv.startsWith('schema_version,record_type,date_or_timestamp,'));
+  assert.equal(fetchCalled, 0);
 });
 
 test('Scheduled cron optional GitHub canary dispatch only runs when token secret is configured and canary is stale', async () => {

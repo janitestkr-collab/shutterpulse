@@ -445,16 +445,17 @@ a.btn:hover {
   text-decoration: none;
 }
 
-.btn:hover:not(:disabled) {
+.btn:hover:not(:disabled):not([aria-disabled="true"]) {
   background-color: var(--bg-hover);
   border-color: var(--ink-muted);
 }
 
-.btn:active:not(:disabled) {
+.btn:active:not(:disabled):not([aria-disabled="true"]) {
   transform: translateY(1px);
 }
 
-.btn:disabled {
+.btn:disabled,
+#export-r2-evidence[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -1050,6 +1051,23 @@ a.btn:hover {
 
 .verdict-ok {
   color: var(--ok-ink);
+}
+
+#export-r2-evidence {
+  font-family: var(--font-sans);
+}
+
+#r2-export-status {
+  font-size: var(--text-xs);
+  color: var(--ink-muted);
+  line-height: 1.4;
+  margin: 0;
+}
+
+#r2-export-status:empty {
+  height: 0;
+  overflow: hidden;
+  margin-top: -8px;
 }
 
 /* Inline Selected Pulse / Canary Inspector Strip */

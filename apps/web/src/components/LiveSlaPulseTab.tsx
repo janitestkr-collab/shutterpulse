@@ -1,8 +1,17 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 import {
   Check,
   ChevronDown,
   Copy,
+  Download,
   ExternalLink,
   RefreshCw,
 } from 'lucide-react';
@@ -28,7 +37,7 @@ import {
   formatXdai,
   shortHash,
 } from '../lib/format';
-import type { ProbeTriggerResult } from '../lib/api';
+import { getR2EvidenceUrl, type ProbeTriggerResult } from '../lib/api';
 import { LatencyChart } from './LatencyChart';
 import { StatusBadge } from './StatusBadge';
 
@@ -41,6 +50,140 @@ interface LiveSlaPulseTabProps {
   onRefresh: () => Promise<void>;
   onRunProbe: () => Promise<void>;
   onJumpToLedger: () => void;
+}
+
+const R2_EXPORT_FILENAME = 'shutterpulse-r2-evidence.json';
+const R2_EXPORT_TIMEOUT_MS = 10_000;
+const R2_HISTORY_STATES = new Set(['missing', 'empty', 'no_eligible', 'partial', 'observed']);
+const R2_COMPARISON_STATES = new Set(['no_post_runs', 'no_timed_releases', 'partial', 'observed']);
+
+type R2HistoryState = 'missing' | 'empty' | 'no_eligible' | 'partial' | 'observed';
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isBoundedCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 48;
+}
+
+function isNonNegSafeInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function validateR2EvidencePayload(raw: unknown): R2HistoryState | null {
+  if (!isPlainRecord(raw)) return null;
+  if ('ok' in raw) return null;
+  if (
+    raw.schemaVersion !== 'shutterpulse-r2-evidence-v1' ||
+    raw.service !== 'shutterpulse' ||
+    raw.network !== 'chiado'
+  ) {
+    return null;
+  }
+
+  if (!isPlainRecord(raw.history) || typeof raw.history.state !== 'string') return null;
+  if (!R2_HISTORY_STATES.has(raw.history.state)) return null;
+
+  if (!Array.isArray(raw.runs) || raw.runs.length > 48) return null;
+  if (!isPlainRecord(raw.all) || !isBoundedCount(raw.all.total)) return null;
+  if (raw.all.total !== raw.runs.length) return null;
+
+  const post = raw.postRecovery;
+  if (!isPlainRecord(post)) return null;
+  if (
+    !isBoundedCount(post.total) ||
+    !isBoundedCount(post.decrypted) ||
+    !isBoundedCount(post.apiMatched) ||
+    !isBoundedCount(post.preKeyFailures) ||
+    !isBoundedCount(post.pollStalls) ||
+    !isBoundedCount(post.postKeyFailures) ||
+    !isBoundedCount(post.unknown)
+  ) {
+    return null;
+  }
+  if (
+    post.passRatePct !== null &&
+    (typeof post.passRatePct !== 'number' ||
+      !Number.isFinite(post.passRatePct) ||
+      post.passRatePct < 0 ||
+      post.passRatePct > 100)
+  ) {
+    return null;
+  }
+
+  const rel = post.release;
+  if (!isPlainRecord(rel)) return null;
+  if (!isBoundedCount(rel.n) || !isBoundedCount(rel.untimed) || !isBoundedCount(rel.atOrAbove30s)) {
+    return null;
+  }
+  if (rel.n === 0) {
+    if (
+      rel.p50Ms !== null ||
+      rel.p90Ms !== null ||
+      rel.p99Ms !== null ||
+      rel.medianMs !== null ||
+      rel.maxMs !== null ||
+      rel.atOrAbove30s !== 0
+    ) {
+      return null;
+    }
+  } else if (
+    !isNonNegSafeInt(rel.p50Ms) ||
+    !isNonNegSafeInt(rel.p90Ms) ||
+    !isNonNegSafeInt(rel.p99Ms) ||
+    !isNonNegSafeInt(rel.maxMs) ||
+    typeof rel.medianMs !== 'number' ||
+    !Number.isFinite(rel.medianMs) ||
+    rel.medianMs < 0
+  ) {
+    return null;
+  }
+
+  const cmp = raw.comparison;
+  if (!isPlainRecord(cmp)) return null;
+  if (
+    cmp.basis !== 'postRecovery.release' ||
+    typeof cmp.state !== 'string' ||
+    !R2_COMPARISON_STATES.has(cmp.state) ||
+    !isBoundedCount(cmp.n) ||
+    cmp.n !== rel.n
+  ) {
+    return null;
+  }
+  if (cmp.n === 0) {
+    if (
+      (cmp.state !== 'no_post_runs' && cmp.state !== 'no_timed_releases') ||
+      cmp.medianDeltaMs !== null ||
+      cmp.maxDeltaMs !== null
+    ) {
+      return null;
+    }
+  } else if (
+    (cmp.state !== 'partial' && cmp.state !== 'observed') ||
+    typeof cmp.medianDeltaMs !== 'number' ||
+    !Number.isFinite(cmp.medianDeltaMs) ||
+    typeof cmp.maxDeltaMs !== 'number' ||
+    !Number.isSafeInteger(cmp.maxDeltaMs)
+  ) {
+    return null;
+  }
+
+  return raw.history.state as R2HistoryState;
+}
+
+function r2ExportStatusForState(state: R2HistoryState): string {
+  switch (state) {
+    case 'partial':
+      return 'Download started with incomplete observations.';
+    case 'no_eligible':
+      return 'Download started. No eligible canaries.';
+    case 'missing':
+    case 'empty':
+      return 'Download started. No canary history available.';
+    default:
+      return 'R2 evidence download started.';
+  }
 }
 
 function medianOf(nums: number[]): number | null {
@@ -198,6 +341,125 @@ export function LiveSlaPulseTab({
   const [selectedPulseIdx, setSelectedPulseIdx] = useState<number | null>(null);
   const [selectedCanaryId, setSelectedCanaryId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [r2Exporting, setR2Exporting] = useState(false);
+  const [r2ExportStatus, setR2ExportStatus] = useState('');
+
+  const r2InFlightRef = useRef(false);
+  const r2AbortRef = useRef<AbortController | null>(null);
+  const r2AbortReasonRef = useRef<'timeout' | 'cancel' | null>(null);
+  const r2TimerRef = useRef<number | null>(null);
+
+  const r2EvidenceUrl = getR2EvidenceUrl();
+  const isOffline = !loading && source === 'fallback';
+  const r2ExportDisabled = loading || isOffline || r2Exporting;
+  const displayedR2ExportStatus = isOffline
+    ? 'Live evidence unavailable offline.'
+    : loading
+      ? ''
+      : r2ExportStatus;
+
+  useEffect(() => {
+    return () => {
+      if (r2TimerRef.current !== null) {
+        window.clearTimeout(r2TimerRef.current);
+        r2TimerRef.current = null;
+      }
+      if (r2AbortRef.current) {
+        r2AbortReasonRef.current = 'cancel';
+        r2AbortRef.current.abort();
+        r2AbortRef.current = null;
+      }
+      r2InFlightRef.current = false;
+      setR2Exporting(false);
+      setR2ExportStatus('');
+    };
+  }, [source]);
+
+  async function runR2EvidenceExport() {
+    if (r2InFlightRef.current || r2ExportDisabled) return;
+    r2InFlightRef.current = true;
+    r2AbortReasonRef.current = null;
+    setR2Exporting(true);
+    setR2ExportStatus('Preparing R2 evidence…');
+
+    const controller = new AbortController();
+    r2AbortRef.current = controller;
+    r2TimerRef.current = window.setTimeout(() => {
+      r2AbortReasonRef.current = 'timeout';
+      controller.abort();
+    }, R2_EXPORT_TIMEOUT_MS);
+
+    try {
+      const response = await fetch(r2EvidenceUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: controller.signal,
+      });
+
+      const contentType = (response.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+      if (response.status !== 200 || contentType !== 'application/json') {
+        throw new Error('Unexpected R2 evidence response');
+      }
+
+      const rawBytes = await response.arrayBuffer();
+      const blob = new Blob([rawBytes], { type: 'application/json' });
+      const rawText = await blob.text();
+      const parsed: unknown = JSON.parse(rawText);
+      const historyState = validateR2EvidencePayload(parsed);
+      if (!historyState) {
+        throw new Error('Invalid R2 evidence payload');
+      }
+      if (controller.signal.aborted) return;
+
+      const objectUrl = URL.createObjectURL(blob);
+      const tempAnchor = document.createElement('a');
+      tempAnchor.href = objectUrl;
+      tempAnchor.download = R2_EXPORT_FILENAME;
+      tempAnchor.rel = 'noopener';
+      tempAnchor.style.display = 'none';
+      document.body.appendChild(tempAnchor);
+      tempAnchor.click();
+      tempAnchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+
+      setR2ExportStatus(r2ExportStatusForState(historyState));
+    } catch {
+      if (controller.signal.aborted && r2AbortReasonRef.current === 'cancel') {
+        return;
+      }
+      setR2ExportStatus('R2 evidence unavailable. Try again.');
+    } finally {
+      if (r2TimerRef.current !== null) {
+        window.clearTimeout(r2TimerRef.current);
+        r2TimerRef.current = null;
+      }
+      if (r2AbortRef.current === controller) {
+        r2AbortRef.current = null;
+      }
+      r2InFlightRef.current = false;
+      setR2Exporting(false);
+    }
+  }
+
+  function handleR2ExportClick(event: MouseEvent<HTMLAnchorElement>) {
+    if (r2ExportDisabled || r2InFlightRef.current) {
+      event.preventDefault();
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    void runR2EvidenceExport();
+  }
+
+  function handleR2ExportKeyDown(event: KeyboardEvent<HTMLAnchorElement>) {
+    if (event.key === 'Enter' && (r2ExportDisabled || r2InFlightRef.current)) {
+      event.preventDefault();
+    }
+  }
 
   const pulseBars = useMemo(() => history.pulse_history.slice(-60), [history.pulse_history]);
   const chronologicalCanaries = useMemo(() => [...history.canary_history], [history.canary_history]);
@@ -682,6 +944,32 @@ export function LiveSlaPulseTab({
                   {formatMs(derivedCanaryStats.medianReleaseMs)} release,{' '}
                   {formatExactMs(derivedCanaryStats.medianDecryptMs)} local)
                 </span>
+                <a
+                  id="export-r2-evidence"
+                  className="btn btn-sm"
+                  href={r2ExportDisabled ? undefined : r2EvidenceUrl}
+                  download={r2ExportDisabled ? undefined : R2_EXPORT_FILENAME}
+                  role={r2ExportDisabled ? 'link' : undefined}
+                  tabIndex={0}
+                  aria-label="Export R2 Evidence JSON"
+                  aria-describedby="r2-export-status"
+                  aria-disabled={r2ExportDisabled ? 'true' : undefined}
+                  aria-busy={r2Exporting ? 'true' : undefined}
+                  onClick={handleR2ExportClick}
+                  onKeyDown={handleR2ExportKeyDown}
+                >
+                  <Download size={13} aria-hidden="true" />
+                  <span>Export R2 Evidence JSON</span>
+                </a>
+              </div>
+
+              <div
+                id="r2-export-status"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                {displayedR2ExportStatus}
               </div>
 
               <div className="track-axis">

@@ -1,80 +1,46 @@
-# Shutter DAO 0x36 Impact Pilot — Round 2 Submission Pack (`ShutterPulse`)
-
-- **Workstream:** Workstream 2 — Shutter API Conversion & Production Readiness
-- **Applicant:** Quiet Ledger (`janitestkr-collab`)
-- **Requested Grant:** `$2,000 USD` (`USDC + SHU` per DAO terms; matches `Crezno` R2 `$2,000` benchmark inside the `$7,000–$14,000` unspent pool)
-- **Ethereum Mainnet Payout Address (EOA):** `0xb1b48f550a7E1Fbf618379f4C8eC4642bF953586`
-- **Schedule:**
-  1. **Dec 13–14, 2026:** Warm up Discourse account to **TL1** (15 min reading 30+ posts across 5+ topics) and post **Part 1 (Early WIP Feedback Thread)** inviting Brainbot / Exocortex / Jacob Czepluch / operator review after 4–5 days of live Worker + automated hourly Canary telemetry. **Do NOT bump/nag PR `#144`.**
-  2. **Dec 20, 2026 (before Dec 21 23:59 UTC cutoff):** Fill `[LIVE 11-DAY TELEMETRY]` from `https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev/api/export/sla?format=json` and publish **Part 2** (exact **Topic #1051 10-Section Schema**, strictly `<= 550` raw words).
-
----
-
-## Part 1 — Early WIP Feedback Thread (Post ~Dec 13–14 after TL1)
-
-**Title:** `ShutterPulse: Chiado Staging Shutter API Empirical Health Report, Pure-JS BLS12-381 Workbench & shutter-api#144 (Operator Feedback Welcome)`
-
-Hi Shutter DAO, Brainbot, and Keyper operators,
-
-While building an independent conversion and SLA monitoring suite (**ShutterPulse**, MIT) for developers migrating from **Chiado Staging → Gnosis Mainnet Shutter API** (e.g., teams following `Critter Crumbs`'s recent Mainnet API graduation), we documented reproducible onboarding blockers on the active **Staging Shutter API** set *(distinct from the Nov 25 retired Gnosis/Chiado encrypted-mempool keypers)*. Sharing our live empirical telemetry, conversion audit PDF, and upstream fix ahead of Round 2 for technical review:
-
-1. **Live 24/7 Chiado SLA Canary, RPC Signer Runway & Reproducible CSV/JSON Dataset:** [`https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev`](https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev) — 15-minute Cloudflare Worker probes + hourly GitHub Actions real BLS12-381 E2E canaries, 14-day cumulative CSV/JSON SLA export (`/api/export/sla?format=csv`), and RPC-only Chiado (`0xd150...54ab`) + Mainnet (`0x228D...46bc`) signer xDAI runway complementing Jannik's merged `#137` without consuming Mainnet API quotas.
-2. **Upstream Go Bugfix PR (Zero Overlap with `#143`/`#141`/`#137`):** [`shutter-network/shutter-api#144`](https://github.com/shutter-network/shutter-api/pull/144) — fixes `POST /api/event/compile_trigger_definition` emitting unparseable concatenated triple-JSON HTTP 400 errors (`internal/service/crypto.go` + `internal/middleware/error.go`), fixes `README.md` lines `177` & `187`, and adds Go regression tests (`go test`/`go vet`/`go build` passing).
-3. **Pure-JS Edge/Browser BLS12-381 SDK (`@shutterpulse/crypto`) + Event-Trigger Studio + 6-Slide Conversion Audit PDF:** [`janitestkr-collab/shutterpulse`](https://github.com/janitestkr-collab/shutterpulse) (`31.88 KB` gzipped pure JS passing **18/18** official `@shutter-network/shutter-sdk` vectors with zero WASM/Edge crash, interactive Event-Trigger preflight auto-fixer, and [6-slide Conversion Audit PDF](https://github.com/janitestkr-collab/shutterpulse/releases/download/v1.2.0/ShutterPulse-Conversion-Audit.pdf)).
-
-**Live Observation (`Dec 8–13`):** Our automated probes recorded `[INSERT X 15m probes / Y E2E canaries / Z HTTP 502 incidents]` plus a live **Chiado Eon-16 key-release stall** where on-chain registrations confirm while `GET /api/time/get_decryption_key` returns `404` past unlock (with occasional `500` fallback refusals matching `#69`). All upstream logs are automatically scrubbed for private IPs before persistence.
-
-**Three focused questions for Brainbot / operators:**
-1. Is the Chiado Staging Eon-16 key-release stall expected during ongoing staging maintenance, or should migrating teams wait on a staging eon rotation?
-2. For teams moving from Chiado to Mainnet Shutter API, are there additional preflight checks (beyond Event-Trigger validation, signer xDAI runway, and BLS12-381 vector verification) that would cut support triage?
-3. Would exporting our sanitized SLA CSV/JSON schema in OpenMetrics/Prometheus format help cross-check alongside internal `#137` signer alerts?
-
-Any candid critique on metrics, methodology, or PR `#144` is greatly appreciated.
-
----
-
-## Part 2 — Formal Round 2 Application (Exact Topic #1051 10-Section Schema · Post Dec 20)
-
 ### 1. Title
-`[Round 2 Retroactive Grant] — Quiet Ledger / ShutterPulse (Live BLS12-381 Shutter API SLA Canary, Pure-JS Conversion Workbench & PR #144)`
+
+[Round 2 Retroactive Grant] Quiet Ledger / ShutterPulse timed reveals on Chiado
 
 ### 2. Requested award
-**`$2,000 USD`** (`USDC + SHU` per DAO terms) to Ethereum Mainnet EOA `0xb1b48f550a7E1Fbf618379f4C8eC4642bF953586`.
+
+**$2,000 USD** payable to Ethereum mainnet address `0xb1b48f550a7E1Fbf618379f4C8eC4642bF953586`.
 
 ### 3. Summary
-**ShutterPulse** is a completed, MIT-licensed telemetry, pure-JS cryptography, and upstream bugfix suite built for teams moving from Chiado Staging to Gnosis Mainnet Shutter API at `$0/month` operating cost. It fixes unparseable concatenated multi-JSON HTTP `400` responses and broken README triggers upstream (`shutter-api#144`), provides continuous 15-minute SLA probing plus real BLS12-381 E2E canaries with public 14-day CSV/JSON export, tracks Chiado/Mainnet signer xDAI runway strictly via public RPC, and ships a `31.88 KB` pure-JS BLS12-381 engine passing 18/18 official SDK vectors without WASM Edge crashes.
+
+A successful registration did not guarantee a reveal. In the Dec 8–16 Chiado snapshot ending at 07:30 UTC on Dec 16, all 13 registrations confirmed on-chain. Six reached the 120-second polling limit during the outage. All seven observed after recovery decrypted locally, with a median key wait of 6.29 seconds. ShutterPulse turns those results into a reusable integration check and a 30-second delay notice for app developers.
 
 ### 4. Contribution and authorship
-Built and verified independently by **Quiet Ledger (`janitestkr-collab`)**. Core engineering, upstream Go PR `#144`, live Cloudflare Worker deployment (`v1.2.0`), 6-slide Conversion Audit PDF, and `46/46` tests were completed **`2026-12-09`**, with continuous automated telemetry accumulating through **`2026-12-20`**. AI coding assistants assisted with scaffolding, tests, and drafting under direct human supervision; every Go/JS test, 18/18 vector match, Chiado transaction, and browser E2E check was independently executed and verified.
+
+I am Quiet Ledger ([janitestkr-collab](https://github.com/janitestkr-collab)), solo author of the monitor, pure-JS client, event-trigger validator, conversion audit, 30s reveal-delay guidance module, and Go patch. I used AI assistants for scaffolding, tests, and drafting under my supervision. Shutter supplied the staging API and SDK test vectors. In [Forum #1093](https://shutternetwork.discourse.group/t/1093/2), AnthonyCaravello explained the Chiado bootnode outage and suggested a user notice after about 30 seconds. I implemented the guidance and [reported the change back to the thread](https://shutternetwork.discourse.group/t/1093/3).
 
 ### 5. Workstream connection
-**Workstream 2 — Shutter API Conversion.** Moves concrete developer-conversion bottlenecks forward for migrating API dApps (`Critter Crumbs`-class deployments): eliminates `compile_trigger_definition` parser crashes (`B2`/`B3`), replaces the `1.1 MB` Edge-incompatible WASM SDK (`B5`), complements Brainbot's merged `#137` signer metric via external RPC-only runway checks, and supplies the first public reproducible Chiado Staging SLA dataset (`B1`). Zero overlap with `ShutterMCP#1` or `shutter-api#143`/`#141`/`#137`.
+
+**Workstream 2 — Shutter API conversion.** An integration team can tell whether registration failed, the key is still pending, or a released key failed local verification. It can keep polling while showing a delay notice at 30 seconds. The DAO can review the timing evidence without registering a new identity. The same work documents five conversion blockers, provides a 31.88 KB pure-JS client checked against 18 SDK vectors, and proposes a [Go fix for malformed error responses](https://github.com/shutter-network/shutter-api/pull/144).
 
 ### 6. Evidence
-- **Live App & Reproducible SLA Export:** `https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev` · `https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev/api/export/sla?format=csv` · `/api/export/sla?format=json`
-- **Public MIT Repo (`46/46` tests, `16.31 KB` Worker):** `https://github.com/janitestkr-collab/shutterpulse`
-- **Upstream Go PR (`go test`/`vet`/`build` PASS):** `https://github.com/shutter-network/shutter-api/pull/144`
-- **6-Slide Conversion Audit PDF & Architecture SVG:** `https://github.com/janitestkr-collab/shutterpulse/releases/download/v1.2.0/ShutterPulse-Conversion-Audit.pdf` · `https://github.com/janitestkr-collab/shutterpulse/blob/main/docs/architecture.svg`
-- **Automated BLS12-381 Canaries (`Dec 8–20`):** `https://github.com/janitestkr-collab/shutterpulse/actions/workflows/canary.yml` — `[INSERT: X 15m probes, Y E2E canaries, Z% Chiado uptime, N 502s]`
-- **Chiado On-Chain TXs:** Interop `0x33073c89101e33f2cb6e807e4a5bf3800c6e406a03758f8aa515d8f53a2e8eb7` · Canary #1 `0xf1608efb8079d0ff9b7fcc9c8b8c4539def0ca16a155befa257055ad78cf50bc` · Canary #2 `0xcb061ceeadfa514925d497bfc2231fc7321bda9d2b009ab1de8a57e8f1dbec80`
 
-### 7. Result and next decision
-1. **Brainbot maintainers:** Merge PR `#144` to stop multi-JSON `400` errors and inspect our sanitized Chiado Eon-16 stall / `502` CSV (`#69`, active Staging API keypers, distinct from Nov 25 retired encrypted-mempool keypers).
-2. **Migrating dApps:** Preflight Event-Triggers and deploy pure-JS BLS12-381 (`31.88 KB` gz) in Edge/Workers without WASM hacks.
-3. **DAO delegates:** Audit Staging SLA and Mainnet signer xDAI runway without spending API quotas.
-**Honest limitations:** PR `#144` awaits maintainer review; Docker integration tests were not run locally (all Go unit/vet/build and `46/46` JS/Worker tests passed); Mainnet monitoring is strictly RPC-only; Chiado recovery depends on Staging operators.
+- [Live Observatory](https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev) · [Overview API](https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev/api/overview) · [Rolling SLA JSON](https://shutterpulse.quiet-ledger-27a12e8884b5.workers.dev/api/export/sla?format=json). Day 9 snapshot spans December 8-16, 2026 through 07:30 UTC: 737 probes with 717 healthy encryption-data checks (`97.29%` uptime) and 21 samples recording a 5xx on at least one Chiado endpoint (counts can overlap), plus 722 confirmed multi-JSON 400 detections (`B2`).
+- **6 outage stalls (Dec 8-11 UTC).** Chiado Eon-16 registrations [1](https://gnosis-chiado.blockscout.com/tx/0xf1608efb8079d0ff9b7fcc9c8b8c4539def0ca16a155befa257055ad78cf50bc), [2](https://gnosis-chiado.blockscout.com/tx/0xcb061ceeadfa514925d497bfc2231fc7321bda9d2b009ab1de8a57e8f1dbec80), [3](https://gnosis-chiado.blockscout.com/tx/0xfb10dd4b74196e5c0cd3e025ef38cffad97d4e48769bccdb64123bee6ddbe40f), [4](https://gnosis-chiado.blockscout.com/tx/0xdfda4d43b26ea0d6585ec64d5198ed673380d7df1d092eee998c150abbcb0ebb), [5](https://gnosis-chiado.blockscout.com/tx/0x956fd51204af0ebac6e19c5b3729b969e47f4044df2f266e40b9bce7a2a14ba5), [6](https://gnosis-chiado.blockscout.com/tx/0x65ae44013534e57a35bf025e3146d6012850744033079c65d9d28f3fae5f11c1) confirmed on-chain and timed out after 120s of HTTP 404 key polls. The six timeouts fell within the outage window described by [AnthonyCaravello](https://shutternetwork.discourse.group/t/1093/2). The team did not inspect each registration individually.
+- **7/7 post-recovery round trips (Dec 11-16 UTC).** Registrations [7](https://gnosis-chiado.blockscout.com/tx/0xf13eaf798ef41d953a1211f22115896c16533c0354e0e99d8b5121de4eb4298f) (`6,287 ms`), [8](https://gnosis-chiado.blockscout.com/tx/0x366073b4f0e39dc170210a0218594041f8af1298b80413884e368810398c7422) (`5,712 ms`), [9](https://gnosis-chiado.blockscout.com/tx/0xbb187d47948a692dda2be7802cb818077fe39f0333595290f995e53ae77ea79e) (`7,273 ms`), [10](https://gnosis-chiado.blockscout.com/tx/0xc39117631e388fa9c52c1ded64ed64c1b061f60642408195f74782655769a5af) (`6,008 ms`), [11](https://gnosis-chiado.blockscout.com/tx/0xa2bd9f95ba6885869e95b1ee5875e66f0ef791f181df734c18922f0729e0dff7) (`13,328 ms`), [12](https://gnosis-chiado.blockscout.com/tx/0x1fb9144fc0f57beb904400440971b211659f581bd94018e05533b9b52bbc35fc) (`5,866 ms`), and [13](https://gnosis-chiado.blockscout.com/tx/0x5daa9736fdb3ebf0e065fb3c9f6f0e8772ff7d272ed269d30a9adb2595cdb9d4) (`11,876 ms`) all returned keys in 5.71s-13.33s (`6.29s` median, `0/7 at or above 30s`) and passed `plaintext_match: true` and `api_decrypt_commitment_match: true`.
+- **Core feedback shipped (`3b37fd1`).** Implemented `packages/shared/src/telemetry-guidance.ts` (`SHUTTER_REVEAL_DELAY_THRESHOLD_MS = 30_000`, `classifyRevealDelay`, `isChiadoBootnodeOutageStall`, `computeCanaryRecoveryStats`), outage zone annotation + `shutter-api#128` 26h mainnet benchmark reference on Live Pulse, and an interactive/live 30s Reveal Delay Guard in the BLS12-381 Workbench that freezes release latency on HTTP 200 key arrival and keeps local decrypt/verify errors separate from key-release delays.
+- [MIT repository](https://github.com/janitestkr-collab/shutterpulse) · [Conversion audit](https://github.com/janitestkr-collab/shutterpulse/releases/download/v1.2.0/ShutterPulse-Conversion-Audit.pdf). `npm run test:all` passes 63/63 local tests (23 crypto including 18/18 official SDK vectors, 14 shared, 26 worker).
+- [Go PR shutter-network/shutter-api#144](https://github.com/shutter-network/shutter-api/pull/144) proposes a single JSON error response for invalid triggers, regression tests, and a corrected README example.
+
+### 7. Result and scope
+
+Seven of seven observed post-recovery Chiado runs decrypted. The median key wait was 6.29 seconds and the longest was 13.33 seconds. For context, AnthonyCaravello [reported](https://shutternetwork.discourse.group/t/1093/2) a 6.4-second median and 14.8-second maximum over 1,437 mainnet rounds in 26 hours ([monitor details](https://github.com/shutter-network/shutter-api/issues/128)). The networks, sample sizes and polling intervals differ.
+
+**Scope.** Delivery after the six 120-second cutoffs is unknown. Our mainnet checks read signer balances only. The Go Docker integration suite was not run against a deployed patch.
 
 ### 8. Compensation and conflict disclosure
-`0 SHU` held. `$0` prior, current, or expected grant, client payment, employment, or commercial relationship with Shutter DAO 0x36 or Brainbot. **No part of this work has been compensated elsewhere.**
+
+I hold 0 SHU. No part of this work has been paid for. I have no other prior, current, or expected compensation, grants, client payments, employment, commercial ties, or conflicts related to it.
 
 ### 9. Requested award rationale
-**`$2,000 USD`** benchmarked to Round 2 peers (`Crezno` `$2,000`, R1 `RaidGuild` `$1,800`):
-- Upstream Go PR `#144` & regression tests (`B2`/`B3`): `$450`
-- 24/7 SLA Canary, RPC signer runway & 14-day CSV/JSON dataset: `$600`
-- Pure-JS `@shutterpulse/crypto` (`18/18` vectors) & Event-Trigger Studio: `$600`
-- 6-slide Conversion Audit PDF, SVG & Readiness Ledger: `$350`
+
+The DAO can reuse the monitor to triage a delayed reveal, the client to verify plaintext, and the regression tests to review the proposed API fix. The $2,000 covers completed work: $600 for the 24/7 monitor, 14-day SLA rollup, and exports; $600 for the reusable pure-JS BLS12-381 client, event-trigger validator, and 30s reveal-delay guidance module; $450 for the upstream Go patch and regression tests; and $350 for the conversion audit and documentation.
 
 ### 10. Contact and payment details
-- **Forum handle:** `@quiet-ledger` *(confirm exact Discourse username upon posting)*
-- **Contact:** GitHub `https://github.com/janitestkr-collab` · Email `needpairteam@gmail.com`
-- **Ethereum Mainnet Payment Address (EOA):** `0xb1b48f550a7E1Fbf618379f4C8eC4642bF953586`
+
+Forum handle `@quiet-ledger`. Contact me by Discourse message or via [GitHub](https://github.com/janitestkr-collab). Ethereum mainnet address `0xb1b48f550a7E1Fbf618379f4C8eC4642bF953586`.
