@@ -6,6 +6,13 @@ import {
   parseShutterApiError,
   sanitizeErrorText,
   csvSafeCell,
+  SHUTTER_REVEAL_DELAY_THRESHOLD_MS,
+  SHUTTER_MAINNET_REVEAL_BENCHMARK,
+  CHIADO_BOOTNODE_OUTAGE_WINDOW,
+  classifyRevealDelay,
+  isWithinChiadoBootnodeOutageWindow,
+  isChiadoBootnodeOutageStall,
+  computeCanaryRecoveryStats,
 } from '../dist/index.js';
 
 const VALID_CONTRACT = '0x3465a347342B72BCf800aBf814324ba4a803c32b';
@@ -225,4 +232,184 @@ test('csvSafeCell neutralizes CSV formula injection, strips private IPs, and enf
   assert.equal(csvSafeCell('2026-12-09'), '2026-12-09');
   // Commas & newlines properly handled per RFC 4180
   assert.equal(csvSafeCell('line1\r\nline2, "quoted"'), '"line1 line2, ""quoted"""');
+});
+
+test('classifyRevealDelay enforces 30,000 ms Shutter core threshold and normal 4-15s window', () => {
+  assert.equal(SHUTTER_REVEAL_DELAY_THRESHOLD_MS, 30_000);
+  assert.equal(SHUTTER_MAINNET_REVEAL_BENCHMARK.medianMs, 6_400);
+  assert.equal(SHUTTER_MAINNET_REVEAL_BENCHMARK.maxMs, 14_800);
+
+  const unknown = classifyRevealDelay(null);
+  assert.equal(unknown.state, 'unknown');
+  assert.equal(unknown.shouldShowDelayNotice, false);
+
+  const preUnlock = classifyRevealDelay(-5_000);
+  assert.equal(preUnlock.state, 'pre-unlock');
+  assert.equal(preUnlock.exceedsThreshold, false);
+
+  const normalMedian = classifyRevealDelay(6_400);
+  assert.equal(normalMedian.state, 'normal');
+  assert.equal(normalMedian.tone, 'ok');
+  assert.equal(normalMedian.shouldShowDelayNotice, false);
+
+  const normalMax = classifyRevealDelay(15_000, { keyReleased: true });
+  assert.equal(normalMax.state, 'normal');
+  assert.equal(normalMax.exceedsThreshold, false);
+
+  const elevated = classifyRevealDelay(22_000);
+  assert.equal(elevated.state, 'elevated');
+  assert.equal(elevated.exceedsThreshold, false);
+  assert.equal(elevated.shouldShowDelayNotice, false);
+
+  const justBeforeBoundary = classifyRevealDelay(29_999);
+  assert.equal(justBeforeBoundary.state, 'elevated');
+  assert.equal(justBeforeBoundary.exceedsThreshold, false);
+  assert.equal(justBeforeBoundary.shouldShowDelayNotice, false);
+
+  const exactBoundary = classifyRevealDelay(30_000);
+  assert.equal(exactBoundary.state, 'delayed');
+  assert.equal(exactBoundary.tone, 'warn');
+  assert.equal(exactBoundary.exceedsThreshold, true);
+  assert.equal(exactBoundary.shouldShowDelayNotice, true);
+
+  const delayedWaiting = classifyRevealDelay(30_001);
+  assert.equal(delayedWaiting.state, 'delayed');
+  assert.equal(delayedWaiting.tone, 'warn');
+  assert.equal(delayedWaiting.exceedsThreshold, true);
+  assert.equal(delayedWaiting.shouldShowDelayNotice, true);
+
+  const delayedReleased = classifyRevealDelay(35_000, { keyReleased: true });
+  assert.equal(delayedReleased.state, 'delayed');
+  assert.equal(delayedReleased.exceedsThreshold, true);
+  assert.ok(delayedReleased.label.includes('30s+'));
+});
+
+test('isChiadoBootnodeOutageStall matches exact Dec 7-11 UTC window and preserves failure-stage separation', () => {
+  assert.equal(CHIADO_BOOTNODE_OUTAGE_WINDOW.startIso, '2026-12-07T00:00:00Z');
+  assert.equal(CHIADO_BOOTNODE_OUTAGE_WINDOW.endIso, '2026-12-11T23:00:00Z');
+
+  // Exact boundary checks
+  assert.equal(isWithinChiadoBootnodeOutageWindow('2026-12-06T23:59:59.999Z'), false);
+  assert.equal(isWithinChiadoBootnodeOutageWindow('2026-12-07T00:00:00.000Z'), true);
+  assert.equal(isWithinChiadoBootnodeOutageWindow('2026-12-11T23:00:00.000Z'), true);
+  assert.equal(isWithinChiadoBootnodeOutageWindow('2026-12-11T23:00:00.001Z'), false);
+  assert.equal(isWithinChiadoBootnodeOutageWindow('not-a-timestamp'), false);
+
+  // Chiado poll_decryption_key stall inside window -> true
+  assert.equal(
+    isChiadoBootnodeOutageStall({
+      network: 'chiado',
+      pass: false,
+      failed_stage: 'poll_decryption_key',
+      timestamp: '2026-12-09T06:26:51.261Z',
+    }),
+    true,
+  );
+
+  // Preserves failure-stage separation: pre-key and post-key failures are NOT bootnode key-release stalls
+  for (const stage of ['get_data', 'encrypt', 'register_identity', 'decrypt', 'verify_plaintext']) {
+    assert.equal(
+      isChiadoBootnodeOutageStall({
+        network: 'chiado',
+        pass: false,
+        failed_stage: stage,
+        timestamp: '2026-12-09T06:26:51.261Z',
+      }),
+      false,
+      `stage ${stage} must not be classified as bootnode poll_decryption_key stall`,
+    );
+  }
+
+  // Passing run inside window -> false
+  assert.equal(
+    isChiadoBootnodeOutageStall({
+      network: 'chiado',
+      pass: true,
+      failed_stage: null,
+      timestamp: '2026-12-08T14:00:00.000Z',
+    }),
+    false,
+  );
+
+  // Stall after Dec 11 23:00:00Z recovery -> false
+  assert.equal(
+    isChiadoBootnodeOutageStall({
+      network: 'chiado',
+      pass: false,
+      failed_stage: 'poll_decryption_key',
+      timestamp: '2026-12-12T01:00:00.000Z',
+    }),
+    false,
+  );
+});
+
+test('computeCanaryRecoveryStats dynamically computes post-recovery consecutive pass rate and cumulative stats', () => {
+  const empty = computeCanaryRecoveryStats([]);
+  assert.equal(empty.totalRuns, 0);
+  assert.equal(empty.cumulativePassRatePct, null);
+  assert.equal(empty.postRecoveryPassRatePct, null);
+  assert.equal(empty.postRecoveryConsecutivePasses, 0);
+
+  const makeRun = (overrides) => ({
+    run_id: `run-${overrides.timestamp}`,
+    timestamp: overrides.timestamp,
+    network: 'chiado',
+    pass: overrides.pass,
+    failed_stage: overrides.failed_stage ?? null,
+    eon: 16,
+    identity: '0x01',
+    tx_hash: '0x02',
+    lead_sec: 65,
+    decryption_timestamp: 1797000000,
+    get_data_latency_ms: 400,
+    register_latency_ms: 600,
+    key_release_delay_ms: overrides.key_release_delay_ms ?? null,
+    local_encrypt_ms: 50,
+    local_decrypt_ms: overrides.pass ? 30 : null,
+    plaintext_match: overrides.pass,
+    api_decrypt_commitment_match: overrides.pass,
+    poll_attempts: overrides.pass ? 2 : 22,
+    http_5xx_seen: 0,
+    sanitized_error: overrides.pass ? null : 'HTTP 404',
+    crypto_engine: 'pure-js-noble-bls12-381',
+  });
+
+  // Pass intentionally unsorted runs to confirm chronological sorting
+  const runs = [
+    makeRun({ timestamp: '2026-12-12T14:49:48Z', pass: true, key_release_delay_ms: 5712 }),
+    makeRun({ timestamp: '2026-12-08T16:42:26Z', pass: false, failed_stage: 'poll_decryption_key' }),
+    makeRun({ timestamp: '2026-12-11T23:31:40Z', pass: true, key_release_delay_ms: 6287 }),
+    makeRun({ timestamp: '2026-12-11T05:54:26Z', pass: false, failed_stage: 'poll_decryption_key' }),
+    makeRun({ timestamp: '2026-12-14T10:00:05Z', pass: true, key_release_delay_ms: 13328 }),
+  ];
+
+  const stats = computeCanaryRecoveryStats(runs);
+  assert.equal(stats.totalRuns, 5);
+  assert.equal(stats.cumulativePassCount, 3);
+  assert.equal(stats.cumulativePassRatePct, 60);
+  assert.equal(stats.bootnodeOutageStallCount, 2);
+  assert.equal(stats.nonOutageFailureCount, 0);
+  assert.equal(stats.postRecoveryTotal, 3);
+  assert.equal(stats.postRecoveryPassCount, 3);
+  assert.equal(stats.postRecoveryPassRatePct, 100);
+  assert.equal(stats.postRecoveryConsecutivePasses, 3);
+  assert.equal(stats.firstPostRecoveryTimestamp, '2026-12-11T23:31:40Z');
+  assert.equal(stats.exceededRevealThresholdCount, 0);
+  assert.equal(stats.maxObservedReleaseDelayMs, 13328);
+
+  // Verify trailing consecutive streak and >=30s threshold count if a post-recovery failure + exact 30s/slow passes occur
+  const withPostFailure = [
+    ...runs,
+    makeRun({ timestamp: '2026-12-15T00:00:00Z', pass: false, failed_stage: 'register_identity' }),
+    makeRun({ timestamp: '2026-12-15T06:00:00Z', pass: true, key_release_delay_ms: 30_000 }),
+    makeRun({ timestamp: '2026-12-15T12:00:00Z', pass: true, key_release_delay_ms: 34_500 }),
+  ];
+  const stats2 = computeCanaryRecoveryStats(withPostFailure);
+  assert.equal(stats2.postRecoveryTotal, 6);
+  assert.equal(stats2.postRecoveryPassCount, 5);
+  assert.equal(stats2.postRecoveryPassRatePct, 83.33);
+  assert.equal(stats2.postRecoveryConsecutivePasses, 2);
+  assert.equal(stats2.nonOutageFailureCount, 1);
+  assert.equal(stats2.exceededRevealThresholdCount, 2);
+  assert.equal(stats2.maxObservedReleaseDelayMs, 34_500);
 });

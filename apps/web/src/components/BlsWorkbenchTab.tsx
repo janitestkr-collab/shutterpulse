@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -18,14 +19,20 @@ import {
   utf8ToHex,
   type VectorVerificationResult,
 } from '@shutterpulse/crypto';
-import { SHUTTER_NETWORKS, sanitizeErrorText } from '@shutterpulse/shared';
+import {
+  SHUTTER_MAINNET_REVEAL_BENCHMARK,
+  SHUTTER_NETWORKS,
+  SHUTTER_REVEAL_DELAY_THRESHOLD_MS,
+  classifyRevealDelay,
+  sanitizeErrorText,
+} from '@shutterpulse/shared';
 import {
   fetchChiadoDecryptionKey,
   fetchChiadoEncryptionData,
   registerChiadoIdentity,
 } from '../lib/api';
 import { HISTORICAL_CHIADO_EON16_PROOF } from '../lib/fixtures';
-import { copyToClipboard, formatExactMs, shortHash } from '../lib/format';
+import { copyToClipboard, formatExactMs, formatMs, shortHash } from '../lib/format';
 import { CodeBlock, type CodeSnippetTab } from './CodeBlock';
 import { StatusBadge } from './StatusBadge';
 
@@ -50,9 +57,17 @@ interface LabRunState {
   decryptionKey: string | null;
   decryptedText: string | null;
   localDecryptMs: number | null;
+  liveKeyReleaseDelayMs: number | null;
   plaintextMatch: boolean | null;
+  localDecryptError: string | null;
   keyPollStatus: string | null;
 }
+
+const DELAY_SIM_PRESETS = [
+  { id: 'median', label: '6.4s Normal', ms: SHUTTER_MAINNET_REVEAL_BENCHMARK.medianMs },
+  { id: 'max', label: '14.8s Max', ms: SHUTTER_MAINNET_REVEAL_BENCHMARK.maxMs },
+  { id: 'delayed', label: '35s (30s+)', ms: 35_000 },
+] as const;
 
 const DEFAULT_MESSAGE = JSON.stringify(
   {
@@ -96,7 +111,9 @@ function executeHistoricalProof(message: string): LabRunState {
     decryptionKey: HISTORICAL_CHIADO_EON16_PROOF.decryption_key,
     decryptedText: decryptedStr,
     localDecryptMs: decMs,
+    liveKeyReleaseDelayMs: null,
     plaintextMatch: decryptedStr === msg,
+    localDecryptError: null,
     keyPollStatus:
       'Verified locally against real Chiado Eon-16 eon_key and keyper-released decryption_key (Block #24,325,416).',
   };
@@ -341,6 +358,10 @@ export function BlsWorkbenchTab({
   const [aperturePulse, setAperturePulse] = useState<'sealed' | null>(null);
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [previewDelayMs, setPreviewDelayMs] = useState<number>(
+    SHUTTER_MAINNET_REVEAL_BENCHMARK.medianMs,
+  );
+  const [simOverride, setSimOverride] = useState(false);
 
   // Run genuine pure-JS BLS12-381 proof against the committed Chiado Eon-16 fixture on first open
   useEffect(() => {
@@ -352,12 +373,18 @@ export function BlsWorkbenchTab({
   }, []);
 
   useEffect(() => {
-    if (!labState?.decryptionTimestamp || labState.decryptedText != null) return;
+    if (
+      !labState?.decryptionTimestamp ||
+      labState.decryptionKey != null ||
+      labState.decryptedText != null
+    ) {
+      return;
+    }
     const id = window.setInterval(() => {
       setNowSec(Math.floor(Date.now() / 1000));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [labState?.decryptionTimestamp, labState?.decryptedText]);
+  }, [labState?.decryptionTimestamp, labState?.decryptionKey, labState?.decryptedText]);
 
   function handleRunHistoricalProof() {
     setLabError(null);
@@ -395,6 +422,7 @@ export function BlsWorkbenchTab({
       const reg = await registerChiadoIdentity(unlockTs, identityPrefix);
 
       setNowSec(Math.floor(Date.now() / 1000));
+      setSimOverride(false);
       setLabState({
         mode: 'live-chiado',
         plaintext: msg,
@@ -409,7 +437,9 @@ export function BlsWorkbenchTab({
         decryptionKey: null,
         decryptedText: null,
         localDecryptMs: null,
+        liveKeyReleaseDelayMs: null,
         plaintextMatch: null,
+        localDecryptError: null,
         keyPollStatus:
           'Encrypted locally before registration. Wait for countdown to reach 0s, then click Fetch Key & Decrypt Locally.',
       });
@@ -441,23 +471,61 @@ export function BlsWorkbenchTab({
         return;
       }
 
-      const tDec0 = performance.now();
-      const decryptedHex = decryptData(labState.ciphertextHex, res.decryption_key);
-      const decMs = performance.now() - tDec0;
-      const decryptedStr = hexToUtf8(decryptedHex);
+      // Freeze key release timing immediately upon HTTP 200 key arrival,
+      // before local BLS12-381 decryption so local failures never masquerade as key delays.
+      const measuredDelayMs =
+        labState.decryptionTimestamp != null
+          ? Math.max(0, Date.now() - labState.decryptionTimestamp * 1000)
+          : null;
+      const receivedKey = res.decryption_key;
+      setSimOverride(false);
 
-      setLabState((prev) =>
-        prev
-          ? {
-              ...prev,
-              decryptionKey: res.decryption_key,
-              decryptedText: decryptedStr,
-              localDecryptMs: decMs,
-              plaintextMatch: decryptedStr === prev.plaintext,
-              keyPollStatus: 'Key released by Chiado keypers and decrypted locally in browser.',
-            }
-          : prev,
-      );
+      let decryptedStr: string;
+      let decMs: number;
+      try {
+        const tDec0 = performance.now();
+        const decryptedHex = decryptData(labState.ciphertextHex, receivedKey);
+        decMs = performance.now() - tDec0;
+        decryptedStr = hexToUtf8(decryptedHex);
+      } catch (decryptErr) {
+        const reason =
+          sanitizeErrorText(decryptErr instanceof Error ? decryptErr.message : String(decryptErr)) ??
+          'Local BLS12-381 decryption failed.';
+        setLabState((prev) => {
+          if (!prev) return prev;
+          const frozenDelayMs = prev.liveKeyReleaseDelayMs ?? measuredDelayMs;
+          return {
+            ...prev,
+            decryptionKey: receivedKey,
+            decryptedText: null,
+            localDecryptMs: null,
+            liveKeyReleaseDelayMs: frozenDelayMs,
+            plaintextMatch: false,
+            localDecryptError: reason,
+            keyPollStatus: `Key received from Chiado in ${formatMs(frozenDelayMs)}; local decryption failed (${reason}).`,
+          };
+        });
+        setLabError(`Key received from Chiado, but local decryption failed (${reason}).`);
+        return;
+      }
+
+      setLabState((prev) => {
+        if (!prev) return prev;
+        const frozenDelayMs = prev.liveKeyReleaseDelayMs ?? measuredDelayMs;
+        const matches = decryptedStr === prev.plaintext;
+        return {
+          ...prev,
+          decryptionKey: receivedKey,
+          decryptedText: decryptedStr,
+          localDecryptMs: decMs,
+          liveKeyReleaseDelayMs: frozenDelayMs,
+          plaintextMatch: matches,
+          localDecryptError: matches ? null : 'Decrypted plaintext did not match original message.',
+          keyPollStatus: matches
+            ? 'Key released by Chiado keypers and decrypted locally in browser.'
+            : `Key received in ${formatMs(frozenDelayMs)}; local plaintext verification failed.`,
+        };
+      });
     } catch (err) {
       setLabError(
         sanitizeErrorText(err instanceof Error ? err.message : String(err)) ??
@@ -479,6 +547,36 @@ export function BlsWorkbenchTab({
   const vectorPassCount = vectorResults ? vectorResults.filter((r) => r.pass).length : 0;
   const remainingSec =
     labState?.decryptionTimestamp != null ? Math.max(0, labState.decryptionTimestamp - nowSec) : 0;
+  const liveElapsedAfterUnlockMs =
+    labState?.mode === 'live-chiado' && labState.decryptionTimestamp != null
+      ? labState.liveKeyReleaseDelayMs != null
+        ? labState.liveKeyReleaseDelayMs
+        : (nowSec - labState.decryptionTimestamp) * 1000
+      : null;
+  const hasLiveDelaySignal = Boolean(
+    labState?.mode === 'live-chiado' &&
+      liveElapsedAfterUnlockMs != null &&
+      liveElapsedAfterUnlockMs >= 0,
+  );
+  const isShowingLiveDelay = hasLiveDelaySignal && !simOverride;
+  const activeDelayMs =
+    isShowingLiveDelay && liveElapsedAfterUnlockMs != null
+      ? liveElapsedAfterUnlockMs
+      : previewDelayMs;
+  const delayInfo = classifyRevealDelay(activeDelayMs, {
+    keyReleased: isShowingLiveDelay
+      ? labState?.decryptionKey != null || labState?.decryptedText != null
+      : activeDelayMs < SHUTTER_REVEAL_DELAY_THRESHOLD_MS,
+  });
+  const delaySecondsExact = Math.max(0, activeDelayMs) / 1000;
+  const delayGaugeAriaNow = Math.min(45, Math.round(delaySecondsExact));
+  const delayGaugeRatio = Math.min(1, Math.max(0.03, Math.max(0, activeDelayMs) / 45_000));
+  const delayGaugeTone =
+    delayInfo.state === 'delayed'
+      ? 'tone-warn'
+      : delayInfo.state === 'normal'
+        ? 'tone-ok'
+        : 'tone-ink';
 
   const effectiveInput = plaintext.trim() ? plaintext : 'ShutterPulse Chiado Eon-16 Verification';
   const isInputModified = Boolean(labState && labState.plaintext !== effectiveInput);
@@ -518,6 +616,7 @@ const { message: reg } = await fetch(\`\${API}/time/register_identity\`, {
   body: JSON.stringify({ decryptionTimestamp, identityPrefix }),
 }).then((r) => r.json());
 
+const REVEAL_DELAY_NOTICE_MS = 30_000; // Forum #1093: show delay notice if >30s past unlock
 const { message: keyRes } = await fetch(\`\${API}/time/get_decryption_key?identity=\${reg.identity}\`).then((r) => r.json());
 const plaintext = hexToUtf8(decryptData(ciphertext, keyRes.decryption_key));`,
       },
@@ -816,6 +915,22 @@ export default {
                   </span>
                   <span className="mono">v0x03</span>
                 </div>
+              ) : labState?.localDecryptError != null || labState?.plaintextMatch === false ? (
+                <div className="verified-banner error" role="status">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <AlertTriangle size={14} aria-hidden="true" />
+                    <span>
+                      {labState.decryptedText == null
+                        ? 'Key Received, Local Decryption Failed'
+                        : 'Key Received, Plaintext Mismatch'}
+                    </span>
+                  </span>
+                  <span className="mono">
+                    {labState.liveKeyReleaseDelayMs != null
+                      ? formatMs(labState.liveKeyReleaseDelayMs)
+                      : 'local err'}
+                  </span>
+                </div>
               ) : labState?.mode === 'live-chiado' ? (
                 <div className="verified-banner pending" role="status">
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
@@ -823,7 +938,12 @@ export default {
                     <span>
                       {remainingSec > 0
                         ? `Sealed for ${remainingSec}s`
-                        : 'Unlock time reached, poll keyper'}
+                        : liveElapsedAfterUnlockMs != null &&
+                            liveElapsedAfterUnlockMs >= SHUTTER_REVEAL_DELAY_THRESHOLD_MS
+                          ? `Delayed key release (+${Math.floor(liveElapsedAfterUnlockMs / 1000)}s, 30s+)`
+                          : liveElapsedAfterUnlockMs != null
+                            ? `Unlock reached (+${Math.floor(liveElapsedAfterUnlockMs / 1000)}s), poll keyper`
+                            : 'Unlock time reached, poll keyper'}
                     </span>
                   </span>
                 </div>
@@ -859,6 +979,111 @@ export default {
                   </p>
                 </div>
               )}
+
+              {/* Interactive / Live 30s Reveal Delay UX State Indicator (Forum #1093 + shutter-api#128) */}
+              <div
+                className={`delay-guard-well${delayInfo.exceedsThreshold ? ' is-delayed' : ''}`}
+                role="region"
+                aria-label="30-second reveal delay UX state indicator"
+              >
+                <div className="delay-guard-head">
+                  <span className="delay-guard-title">
+                    Reveal Delay Guard ({isShowingLiveDelay ? 'Live' : '30s Rule'})
+                  </span>
+                  <StatusBadge
+                    tone={delayInfo.tone}
+                    label={delayInfo.label}
+                    icon={delayInfo.exceedsThreshold ? 'warn' : delayInfo.state === 'normal' ? 'check' : undefined}
+                  />
+                </div>
+
+                <div
+                  className="pill-group"
+                  role="group"
+                  aria-label="Inspect reveal delay states around the 30-second threshold"
+                >
+                  {DELAY_SIM_PRESETS.map((preset) => {
+                    const active = !isShowingLiveDelay && previewDelayMs === preset.ms;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        className="pill-option"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setPreviewDelayMs(preset.ms);
+                          setSimOverride(true);
+                        }}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                  {hasLiveDelaySignal && (
+                    <button
+                      type="button"
+                      className="pill-option"
+                      aria-pressed={isShowingLiveDelay}
+                      onClick={() => setSimOverride(false)}
+                    >
+                      Live ({formatMs(liveElapsedAfterUnlockMs)})
+                    </button>
+                  )}
+                </div>
+
+                <div className="delay-gauge" aria-label={`Reveal delay ${formatMs(activeDelayMs)} against 30s threshold`}>
+                  <div
+                    className="delay-gauge-track"
+                    role="progressbar"
+                    aria-label="Elapsed reveal delay relative to 45s scale (30s notice threshold)"
+                    aria-valuenow={delayGaugeAriaNow}
+                    aria-valuemin={0}
+                    aria-valuemax={45}
+                    aria-valuetext={`${delaySecondsExact.toFixed(1)}s elapsed (30s notice threshold)`}
+                  >
+                    <div className="delay-gauge-normal-band" aria-hidden="true" />
+                    <div className="delay-gauge-threshold-tick" aria-hidden="true" />
+                    <div
+                      className={`delay-gauge-fill ${delayGaugeTone}`}
+                      style={{ '--delay-ratio': delayGaugeRatio.toFixed(3) } as CSSProperties}
+                    />
+                  </div>
+                  <div className="delay-gauge-axis">
+                    <span>0s</span>
+                    <span>4-15s normal</span>
+                    <span className="delay-axis-threshold">30s notice</span>
+                    <span>45s</span>
+                  </div>
+                </div>
+
+                <p className="delay-guard-copy">{delayInfo.guidance}</p>
+
+                <div className="delay-guard-refs">
+                  <span className="mono tabular">
+                    {isShowingLiveDelay ? 'Live elapsed' : 'Simulated preset'}: {formatMs(activeDelayMs)} / 30s threshold
+                  </span>
+                  <div className="delay-guard-links">
+                    <a
+                      href={SHUTTER_MAINNET_REVEAL_BENCHMARK.forumUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="evidence-link"
+                    >
+                      <span>{SHUTTER_MAINNET_REVEAL_BENCHMARK.forumRef}</span>
+                      <ExternalLink size={11} aria-hidden="true" />
+                    </a>
+                    <a
+                      href={SHUTTER_MAINNET_REVEAL_BENCHMARK.issueUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="evidence-link"
+                    >
+                      <span>{SHUTTER_MAINNET_REVEAL_BENCHMARK.issueRef}</span>
+                      <ExternalLink size={11} aria-hidden="true" />
+                    </a>
+                  </div>
+                </div>
+              </div>
 
               <div className="telemetry-rows">
                 <div className="telemetry-row">

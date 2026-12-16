@@ -125,10 +125,10 @@ export function buildEmpiricalFallbackData(): {
   history: HistoryResponseData;
   incidents: IncidentsResponseData;
 } {
-  const baseMs = Date.parse('2026-12-08T16:05:00.000Z');
+  const baseMs = Date.parse('2026-12-16T06:00:00.000Z');
 
   const pulseHistory: PulseSnapshot[] = Array.from({ length: 16 }, (_, idx) => {
-    const ts = new Date(baseMs - (15 - idx) * 15 * 60 * 1000).toISOString();
+    const ts = new Date(baseMs - (15 - idx) * 90 * 60 * 1000).toISOString();
     const getDataLat = 310 + ((idx * 47) % 190);
     const compileLat = 165 + ((idx * 29) % 95);
     return {
@@ -195,7 +195,7 @@ export function buildEmpiricalFallbackData(): {
           estimated_registrations_left: 79515,
           alert_level: 'healthy',
           rpc_latency_ms: 168,
-          block_number: 24373361 + idx * 12,
+          block_number: 24481200 + idx * 12,
           checked_at: ts,
         },
         mainnet: {
@@ -205,30 +205,103 @@ export function buildEmpiricalFallbackData(): {
           estimated_registrations_left: 63313,
           alert_level: 'healthy',
           rpc_latency_ms: 194,
-          block_number: 39812400 + idx * 12,
+          block_number: 39920400 + idx * 12,
           checked_at: ts,
         },
       },
     };
   });
 
+  // Verified archived Chiado Eon-16 canaries spanning the confirmed Dec 7-11 bootnode outage
+  // and subsequent post-recovery passes (used ONLY when /api/* is unreachable in offline preview).
   const canaryHistory: CanaryRunRecord[] = [
     {
-      run_id: 'canary-chiado-20261208-1400',
-      timestamp: new Date(baseMs - 120 * 60 * 1000).toISOString(),
+      run_id: 'canary-2026-12-08T16-42-26-009Z',
+      timestamp: '2026-12-08T16:42:26.009Z',
+      network: 'chiado',
+      pass: false,
+      failed_stage: 'poll_decryption_key',
+      eon: 16,
+      identity: '0x86365ce3d50733c579606e33dadd563ad51352600c4c41748e9007a075cb8d1f',
+      tx_hash: '0xf1608efb8079d0ff9b7fcc9c8b8c4539def0ca16a155befa257055ad78cf50bc',
+      lead_sec: 65,
+      decryption_timestamp: 1796748211,
+      get_data_latency_ms: 517,
+      register_latency_ms: 632,
+      key_release_delay_ms: null,
+      local_encrypt_ms: 142.31,
+      local_decrypt_ms: null,
+      plaintext_match: false,
+      api_decrypt_commitment_match: false,
+      poll_attempts: 22,
+      http_5xx_seen: 1,
+      sanitized_error:
+        'Decryption key not released within 120s past unlock (polls=22, 5xx=1; last=HTTP 404: decryption key doesnt exist)',
+      crypto_engine: 'pure-js-noble-bls12-381',
+    },
+    {
+      run_id: 'canary-2026-12-11T05-54-26-888Z',
+      timestamp: '2026-12-11T05:54:26.888Z',
+      network: 'chiado',
+      pass: false,
+      failed_stage: 'poll_decryption_key',
+      eon: 16,
+      identity: '0x8fa98ee1c9bff6494bbcda9fd3a5449cb27083b407d7fdf02d78a7d8c592b418',
+      tx_hash: '0x65ae44013534e57a35bf025e3146d6012850744033079c65d9d28f3fae5f11c1',
+      lead_sec: 65,
+      decryption_timestamp: 1796968531,
+      get_data_latency_ms: 774,
+      register_latency_ms: 526,
+      key_release_delay_ms: null,
+      local_encrypt_ms: 244.91,
+      local_decrypt_ms: null,
+      plaintext_match: false,
+      api_decrypt_commitment_match: false,
+      poll_attempts: 23,
+      http_5xx_seen: 1,
+      sanitized_error:
+        'Decryption key not released within 120s past unlock (polls=23, 5xx=1; last=HTTP 404: decryption key doesnt exist)',
+      crypto_engine: 'pure-js-noble-bls12-381',
+    },
+    {
+      run_id: 'canary-2026-12-11T23-31-40-639Z',
+      timestamp: '2026-12-11T23:31:40.639Z',
       network: 'chiado',
       pass: true,
       failed_stage: null,
       eon: 16,
-      identity: HISTORICAL_CHIADO_EON16_PROOF.identity,
+      identity: '0xf63b4dbf333ccb14e2f011c642de44684ce1d9ec75629208ad68114184736e5b',
+      tx_hash: '0xf13eaf798ef41d953a1211f22115896c16533c0354e0e99d8b5121de4eb4298f',
+      lead_sec: 65,
+      decryption_timestamp: 1797031965,
+      get_data_latency_ms: 578,
+      register_latency_ms: 742,
+      key_release_delay_ms: 6287,
+      local_encrypt_ms: 152.55,
+      local_decrypt_ms: 19.45,
+      plaintext_match: true,
+      api_decrypt_commitment_match: true,
+      poll_attempts: 2,
+      http_5xx_seen: 0,
+      sanitized_error: null,
+      crypto_engine: 'pure-js-noble-bls12-381',
+    },
+    {
+      run_id: 'canary-2026-12-14T10-00-05-348Z',
+      timestamp: '2026-12-14T10:00:05.348Z',
+      network: 'chiado',
+      pass: true,
+      failed_stage: null,
+      eon: 16,
+      identity: '0x2d49a16d2b6c2e483c63718f10d4035a2a3f6a3f03cc4b68c0848a04d56e98f1',
       tx_hash: HISTORICAL_CHIADO_EON16_PROOF.tx_hash,
       lead_sec: 65,
-      decryption_timestamp: Math.floor((baseMs - 120 * 60 * 1000) / 1000) + 65,
-      get_data_latency_ms: 412,
-      register_latency_ms: 824,
-      key_release_delay_ms: 4210,
-      local_encrypt_ms: 50.4,
-      local_decrypt_ms: 34.1,
+      decryption_timestamp: 1797242470,
+      get_data_latency_ms: 486,
+      register_latency_ms: 688,
+      key_release_delay_ms: 13328,
+      local_encrypt_ms: 131.2,
+      local_decrypt_ms: 28.4,
       plaintext_match: true,
       api_decrypt_commitment_match: true,
       poll_attempts: 3,
@@ -237,71 +310,54 @@ export function buildEmpiricalFallbackData(): {
       crypto_engine: 'pure-js-noble-bls12-381',
     },
     {
-      run_id: 'canary-chiado-20261208-1530',
-      timestamp: new Date(baseMs - 30 * 60 * 1000).toISOString(),
+      run_id: 'canary-2026-12-16T03-44-45-747Z',
+      timestamp: '2026-12-16T03:44:45.747Z',
       network: 'chiado',
-      pass: false,
-      failed_stage: 'poll_decryption_key',
+      pass: true,
+      failed_stage: null,
       eon: 16,
-      identity: '0x1042a88264b7d01c48028d85b7501ef883003c40031817d91400238e125f294b',
-      tx_hash: '0xb4295013ee49e229916ea33b1bb9c9485c9c19b6478e42c7466f81439a946fdd',
-      lead_sec: 20,
-      decryption_timestamp: Math.floor((baseMs - 30 * 60 * 1000) / 1000) + 20,
-      get_data_latency_ms: 758,
-      register_latency_ms: 891,
-      key_release_delay_ms: null,
-      local_encrypt_ms: 51.9,
-      local_decrypt_ms: null,
-      plaintext_match: false,
-      api_decrypt_commitment_match: false,
-      poll_attempts: 58,
-      http_5xx_seen: 2,
-      sanitized_error: 'HTTP 404 decryption key does not exist (>300s past decryptionTimestamp)',
-      crypto_engine: 'pure-js-noble-bls12-381',
-    },
-    {
-      run_id: 'canary-chiado-20261208-1600',
-      timestamp: new Date(baseMs - 5 * 60 * 1000).toISOString(),
-      network: 'chiado',
-      pass: false,
-      failed_stage: 'poll_decryption_key',
-      eon: 16,
-      identity: '0x991f6d21cb6f407afdc4b361b8cd55c8eac206219077ef8739da6a9560f83030',
-      tx_hash: '0x85f656fc1b2f8dd3bc518e8cc8c785a39b23c98037437cedc94cfa4022b83256',
+      identity: '0x4edf922508a4fcf70b341cb13301a6ca3fad931c77795a773d92c313cccff38d',
+      tx_hash: '0x5daa9736fdb3ebf0e065fb3c9f6f0e8772ff7d272ed269d30a9adb2595cdb9d4',
       lead_sec: 65,
-      decryption_timestamp: Math.floor((baseMs - 5 * 60 * 1000) / 1000) + 65,
-      get_data_latency_ms: 904,
-      register_latency_ms: 808,
-      key_release_delay_ms: null,
-      local_encrypt_ms: 51.8,
-      local_decrypt_ms: null,
-      plaintext_match: false,
-      api_decrypt_commitment_match: false,
-      poll_attempts: 42,
-      http_5xx_seen: 3,
-      sanitized_error:
-        'Key release stalled >120s past decryptionTimestamp; upstream HTTP 500 dial tcp [redacted-endpoint]: connect: connection refused & HTTP 502 Bad Gateway',
+      decryption_timestamp: 1797392750,
+      get_data_latency_ms: 502,
+      register_latency_ms: 857,
+      key_release_delay_ms: 11876,
+      local_encrypt_ms: 124.33,
+      local_decrypt_ms: 37.27,
+      plaintext_match: true,
+      api_decrypt_commitment_match: true,
+      poll_attempts: 3,
+      http_5xx_seen: 0,
+      sanitized_error: null,
       crypto_engine: 'pure-js-noble-bls12-381',
     },
   ];
 
   const latestPulse = pulseHistory[pulseHistory.length - 1]!;
   const latestCanary = canaryHistory[canaryHistory.length - 1]!;
+  const cutoff24hMs = baseMs - 24 * 60 * 60 * 1000;
+  const canaries24h = canaryHistory.filter((r) => Date.parse(r.timestamp) >= cutoff24hMs);
+  const canaryPass24h = canaries24h.filter((r) => r.pass).length;
+  const releaseDelays24h = canaries24h
+    .map((r) => r.key_release_delay_ms)
+    .filter((v): v is number => v != null)
+    .sort((a, b) => a - b);
 
   const incidents: IncidentRecord[] = [
     {
-      id: 'inc_chiado-key-release_1796745600000',
-      title: 'Chiado E2E Key Release Stall Detected by Canary',
+      id: 'inc_chiado-key-release_1796748146009',
+      title: 'Chiado E2E Key Release Stall Detected by Canary (Dec 7-11 Bootnode Outage)',
       subsystem: 'chiado-key-release',
       severity: 'critical',
-      status: 'open',
-      opened_at: canaryHistory[1]!.timestamp,
-      resolved_at: null,
+      status: 'resolved',
+      opened_at: canaryHistory[0]!.timestamp,
+      resolved_at: canaryHistory[2]!.timestamp,
       summary:
-        'Chiado Eon-16 registrations confirm (~850 ms), but key release stalls HTTP 404 >120s with intermittent 500/502s.',
+        'Chiado Eon-16 registrations confirmed (~600 ms), while key release stalled HTTP 404 during the confirmed Dec 7-11 Chiado P2P bootnode outage (Forum #1093); recovered Dec 11 23:31 UTC.',
       evidence: {
-        tx_hash: latestCanary.tx_hash ?? undefined,
-        identity: latestCanary.identity ?? undefined,
+        tx_hash: canaryHistory[1]!.tx_hash ?? undefined,
+        identity: canaryHistory[1]!.identity ?? undefined,
         status_code: 404,
       },
     },
@@ -320,7 +376,7 @@ export function buildEmpiricalFallbackData(): {
   ];
 
   const knownBugs = KNOWN_UPSTREAM_BUGS.map((bug) => {
-    if (bug.id === 'B1') return { ...bug, live_detected: true, status: 'active' as const };
+    if (bug.id === 'B1') return { ...bug, live_detected: false, status: 'mitigated' as const };
     if (bug.id === 'B2') return { ...bug, live_detected: true };
     if (bug.id === 'B4') return { ...bug, live_detected: true };
     return { ...bug };
@@ -328,19 +384,20 @@ export function buildEmpiricalFallbackData(): {
 
   return {
     overview: {
-      effective_status: 'degraded',
+      effective_status: 'operational',
       pulse: latestPulse,
       canary: latestCanary,
       sla_24h: {
         uptime_pct: 100,
         probe_count_24h: pulseHistory.length,
-        p50_register_ms: 824,
-        p95_register_ms: 891,
-        p50_key_release_ms: 4210,
-        p95_key_release_ms: 4210,
-        canary_runs_24h: canaryHistory.length,
-        canary_pass_count_24h: 1,
-        canary_pass_rate_24h: 33.33,
+        p50_register_ms: latestCanary.register_latency_ms,
+        p95_register_ms: latestCanary.register_latency_ms,
+        p50_key_release_ms: releaseDelays24h[Math.floor(releaseDelays24h.length / 2)] ?? null,
+        p95_key_release_ms: releaseDelays24h[releaseDelays24h.length - 1] ?? null,
+        canary_runs_24h: canaries24h.length,
+        canary_pass_count_24h: canaryPass24h,
+        canary_pass_rate_24h:
+          canaries24h.length > 0 ? Math.round((canaryPass24h / canaries24h.length) * 10000) / 100 : null,
       },
       incidents: incidents.filter((i) => i.status === 'open'),
       signer_balances: latestPulse.signer_balances,

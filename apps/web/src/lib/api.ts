@@ -6,12 +6,14 @@ import {
 } from '@shutterpulse/shared';
 import type {
   ApiResponse,
+  CanaryRunRecord,
   EventPreflightRequestBody,
   EventPreflightResponseData,
   HistoryResponseData,
   IncidentsResponseData,
   OverviewResponseData,
   ProbeNowResponseData,
+  SlaExportDataset,
   TelemetryBundle,
 } from '../types';
 import { buildEmpiricalFallbackData } from './fixtures';
@@ -45,23 +47,58 @@ async function fetchApiJson<T>(path: string, init?: RequestInit): Promise<ApiRes
   return parsed;
 }
 
+function mergeCanaryHistories(
+  ...lists: Array<readonly CanaryRunRecord[] | null | undefined>
+): CanaryRunRecord[] {
+  const byId = new Map<string, CanaryRunRecord>();
+  for (const list of lists) {
+    if (!list) continue;
+    for (const run of list) {
+      if (run && typeof run.run_id === 'string') {
+        byId.set(run.run_id, run);
+      }
+    }
+  }
+  return Array.from(byId.values()).sort(
+    (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp),
+  );
+}
+
 export async function loadTelemetryBundle(): Promise<TelemetryBundle> {
   try {
-    const [overviewRes, historyRes, incidentsRes] = await Promise.all([
+    const [overviewRes, historyRes, incidentsRes, slaExport] = await Promise.all([
       fetchApiJson<OverviewResponseData>('/api/overview'),
       fetchApiJson<HistoryResponseData>('/api/history?hours=24'),
       fetchApiJson<IncidentsResponseData>('/api/incidents'),
+      fetch(`${API_BASE}/api/export/sla?format=json`, {
+        headers: { Accept: 'application/json' },
+      })
+        .then(async (resp) => {
+          if (!resp.ok) return null;
+          const parsed = (await resp.json()) as Partial<SlaExportDataset>;
+          return Array.isArray(parsed?.recentCanaries) ? parsed : null;
+        })
+        .catch(() => null),
     ]);
 
     if (!overviewRes.ok) throw new Error(overviewRes.error.message);
     if (!historyRes.ok) throw new Error(historyRes.error.message);
     if (!incidentsRes.ok) throw new Error(incidentsRes.error.message);
 
+    const mergedCanaries = mergeCanaryHistories(
+      slaExport?.recentCanaries,
+      historyRes.data.canary_history,
+      overviewRes.data.canary ? [overviewRes.data.canary] : null,
+    );
+
     return {
       source: 'live',
       generatedAt: overviewRes.generated_at,
       overview: overviewRes.data,
-      history: historyRes.data,
+      history: {
+        ...historyRes.data,
+        canary_history: mergedCanaries,
+      },
       incidents: incidentsRes.data,
       errorNote: null,
     };

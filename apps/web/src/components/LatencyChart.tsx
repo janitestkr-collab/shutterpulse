@@ -1,6 +1,13 @@
 import { useId, useMemo, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { SHUTTER_NETWORKS } from '@shutterpulse/shared';
+import {
+  CHIADO_BOOTNODE_OUTAGE_WINDOW,
+  SHUTTER_MAINNET_REVEAL_BENCHMARK,
+  SHUTTER_NETWORKS,
+  classifyRevealDelay,
+  computeCanaryRecoveryStats,
+  isChiadoBootnodeOutageStall,
+} from '@shutterpulse/shared';
 import type { CanaryRunRecord, PulseSnapshot } from '../types';
 import { formatExactMs, formatMs, formatShortClock, shortHash } from '../lib/format';
 import { StatusBadge } from './StatusBadge';
@@ -20,6 +27,9 @@ interface ChartZone {
   count: number;
   medianReleaseMs: number | null;
   allKey404: boolean;
+  bootnodeOutageCount: number;
+  allBootnodeOutage: boolean;
+  allPostRecovery: boolean;
   failedStages: string[];
 }
 
@@ -187,6 +197,9 @@ export function LatencyChart({
         count: 0,
         medianReleaseMs: null,
         allKey404: false,
+        bootnodeOutageCount: 0,
+        allBootnodeOutage: false,
+        allPostRecovery: false,
         failedStages: [],
       });
     } else {
@@ -224,6 +237,15 @@ export function LatencyChart({
           .filter((v): v is number => v != null && Number.isFinite(v));
 
         const allKey404 = !g.pass && g.items.every((it) => isKeyRelease404(it.run));
+        const bootnodeOutageCount = g.items.filter((it) =>
+          isChiadoBootnodeOutageStall(it.run),
+        ).length;
+        const allBootnodeOutage =
+          !g.pass && g.items.length > 0 && bootnodeOutageCount === g.items.length;
+        const allPostRecovery =
+          g.pass &&
+          g.items.length > 0 &&
+          g.items.every((it) => it.tsMs > CHIADO_BOOTNODE_OUTAGE_WINDOW.endMs);
         const failedStages = Array.from(
           new Set(g.items.filter((it) => !it.run.pass).map((it) => it.run.failed_stage ?? 'error')),
         );
@@ -236,6 +258,9 @@ export function LatencyChart({
           count: g.items.length,
           medianReleaseMs: medianOf(releaseTimes),
           allKey404,
+          bootnodeOutageCount,
+          allBootnodeOutage,
+          allPostRecovery,
           failedStages,
         });
       });
@@ -271,10 +296,15 @@ export function LatencyChart({
       };
     });
 
+    const hasBootnodeOutageZone = zones.some((z) => z.bootnodeOutageCount > 0);
+    const recoveryStats = computeCanaryRecoveryStats(canaryHistory);
+
     return {
       pulsePoints,
       markers,
       zones,
+      hasBootnodeOutageZone,
+      recoveryStats,
       maxY,
       medianGetData,
       stepLine,
@@ -343,12 +373,23 @@ export function LatencyChart({
         {model.zones.map((z) => {
           const isStall = !z.pass;
           const zoneLabel = isStall
-            ? z.allKey404
-              ? `404 /api/time/get_decryption_key (${z.count}/${model.totalCanaries} stalled)`
-              : `Canary failure: ${z.failedStages.join(', ')} (${z.count}/${model.totalCanaries})`
-            : z.count > 0
-              ? `${z.count}/${model.totalCanaries} decrypted${z.medianReleaseMs != null ? ` (${formatMs(z.medianReleaseMs)} median)` : ''}`
-              : 'Healthy API baseline';
+            ? z.allBootnodeOutage
+              ? `${CHIADO_BOOTNODE_OUTAGE_WINDOW.label} (${z.count}/${model.totalCanaries} stalled, ${CHIADO_BOOTNODE_OUTAGE_WINDOW.forumRef})`
+              : z.allKey404
+                ? `404 /api/time/get_decryption_key (${z.count}/${model.totalCanaries} stalled${
+                    z.bootnodeOutageCount > 0 ? `, ${z.bootnodeOutageCount} in Dec 7-11 outage` : ''
+                  })`
+                : `Canary failure: ${z.failedStages.join(', ')} (${z.count}/${model.totalCanaries})`
+            : z.count > 0 &&
+                z.allPostRecovery &&
+                model.hasBootnodeOutageZone &&
+                model.recoveryStats.postRecoveryTotal > 0 &&
+                z.count === model.recoveryStats.postRecoveryPassCount &&
+                model.recoveryStats.postRecoveryPassCount === model.recoveryStats.postRecoveryTotal
+              ? `Post-recovery: ${model.recoveryStats.postRecoveryPassCount}/${model.recoveryStats.postRecoveryTotal} decrypted${z.medianReleaseMs != null ? ` (${formatMs(z.medianReleaseMs)} median)` : ''}`
+              : z.count > 0
+                ? `${z.count}/${model.totalCanaries} decrypted${z.medianReleaseMs != null ? ` (${formatMs(z.medianReleaseMs)} median)` : ''}`
+                : 'Healthy API baseline';
           return (
             <span key={`lbl-${z.id}`} className={isStall ? 'zone-label-err' : 'zone-label-ok'}>
               {zoneLabel}
@@ -386,6 +427,23 @@ export function LatencyChart({
                   <stop offset="0%" stopColor="var(--err-solid)" stopOpacity="0.18" />
                   <stop offset="100%" stopColor="var(--err-solid)" stopOpacity="0.01" />
                 </linearGradient>
+                <pattern
+                  id={`hatch-outage-${uid}`}
+                  width="8"
+                  height="8"
+                  patternUnits="userSpaceOnUse"
+                  patternTransform="rotate(45)"
+                >
+                  <line
+                    x1="0"
+                    y1="0"
+                    x2="0"
+                    y2="8"
+                    stroke="var(--err-solid)"
+                    strokeOpacity="0.14"
+                    strokeWidth="1.5"
+                  />
+                </pattern>
 
                 {model.zones.map((z) => (
                   <clipPath key={z.id} id={`${uid}-${z.id}`}>
@@ -428,6 +486,15 @@ export function LatencyChart({
                       height={plotH}
                       fill={isStall ? 'var(--chart-err-tint)' : 'var(--chart-ok-tint)'}
                     />
+                    {z.allBootnodeOutage && (
+                      <rect
+                        x={z.startX.toFixed(1)}
+                        y={padTop}
+                        width={zoneW.toFixed(1)}
+                        height={plotH}
+                        fill={`url(#hatch-outage-${uid})`}
+                      />
+                    )}
                     {idx > 0 && (
                       <line
                         x1={z.startX.toFixed(1)}
@@ -579,6 +646,29 @@ export function LatencyChart({
               )}
             </div>
 
+            {isChiadoBootnodeOutageStall(activeMarker.run) && (
+              <div className="telemetry-tooltip-note">
+                Confirmed {CHIADO_BOOTNODE_OUTAGE_WINDOW.label} (
+                <a
+                  href={CHIADO_BOOTNODE_OUTAGE_WINDOW.forumUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {CHIADO_BOOTNODE_OUTAGE_WINDOW.forumRef}
+                </a>
+                )
+              </div>
+            )}
+
+            {activeMarker.run.pass &&
+              activeMarker.run.key_release_delay_ms != null &&
+              classifyRevealDelay(activeMarker.run.key_release_delay_ms, { keyReleased: true })
+                .exceedsThreshold && (
+                <div className="telemetry-tooltip-note tone-warn">
+                  Exceeded 30s UX delay threshold ({formatMs(activeMarker.run.key_release_delay_ms)})
+                </div>
+              )}
+
             {activeMarker.run.tx_hash && (
               <a
                 href={`${SHUTTER_NETWORKS.chiado.explorerTxBase}${activeMarker.run.tx_hash}`}
@@ -592,6 +682,53 @@ export function LatencyChart({
             )}
           </div>
         )}
+      </div>
+
+      {/* Shutter Core 30-Second Reveal Delay Operational Guidance Strip */}
+      <div
+        className="reveal-threshold-strip"
+        role="note"
+        aria-label="Shutter core 30-second reveal delay UX threshold"
+      >
+        <div className="reveal-threshold-main">
+          <span className="code-pill code-pill-neutral">30s UX Rule</span>
+          <span className="reveal-threshold-copy">
+            Show a reveal delay notice after <strong>30s</strong> (30,000 ms). Mainnet 26h baseline: 6.4s median, 14.8s max.
+          </span>
+        </div>
+        <div className="reveal-threshold-meta">
+          <span
+            className={`mono tabular ${
+              model.recoveryStats.exceededRevealThresholdCount > 0 ? 'tone-warn' : 'tone-ok'
+            }`}
+          >
+            {model.recoveryStats.cumulativePassCount > 0
+              ? `${model.recoveryStats.exceededRevealThresholdCount}/${model.recoveryStats.cumulativePassCount} runs >30s${
+                  model.recoveryStats.maxObservedReleaseDelayMs != null
+                    ? ` (max ${formatMs(model.recoveryStats.maxObservedReleaseDelayMs)})`
+                    : ''
+                }`
+              : '30,000 ms threshold active'}
+          </span>
+          <a
+            href={SHUTTER_MAINNET_REVEAL_BENCHMARK.forumUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="evidence-link"
+          >
+            <span>{SHUTTER_MAINNET_REVEAL_BENCHMARK.forumRef}</span>
+            <ExternalLink size={11} aria-hidden="true" />
+          </a>
+          <a
+            href={SHUTTER_MAINNET_REVEAL_BENCHMARK.issueUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="evidence-link"
+          >
+            <span>{SHUTTER_MAINNET_REVEAL_BENCHMARK.issueRef}</span>
+            <ExternalLink size={11} aria-hidden="true" />
+          </a>
+        </div>
       </div>
     </div>
   );

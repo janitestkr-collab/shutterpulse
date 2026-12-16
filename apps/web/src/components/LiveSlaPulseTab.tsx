@@ -6,7 +6,14 @@ import {
   ExternalLink,
   RefreshCw,
 } from 'lucide-react';
-import { SHUTTER_NETWORKS } from '@shutterpulse/shared';
+import {
+  CHIADO_BOOTNODE_OUTAGE_WINDOW,
+  SHUTTER_NETWORKS,
+  SHUTTER_REVEAL_DELAY_THRESHOLD_MS,
+  classifyRevealDelay,
+  computeCanaryRecoveryStats,
+  isChiadoBootnodeOutageStall,
+} from '@shutterpulse/shared';
 import type { CanaryRunRecord, EndpointProbe, PulseSnapshot, SignerBalanceSnapshot, TelemetryBundle } from '../types';
 import {
   copyToClipboard,
@@ -244,7 +251,19 @@ export function LiveSlaPulseTab({
       .filter((v): v is number => v != null && Number.isFinite(v));
 
     const medianDecryptMs = medianOf(decryptTimes);
-    const medianReleaseMs = sla_24h.p50_key_release_ms ?? medianOf(releaseTimes);
+    const medianReleaseMs = medianOf(releaseTimes) ?? sla_24h.p50_key_release_ms;
+    const recovery = computeCanaryRecoveryStats(chronologicalCanaries);
+    const cumulativeTotal =
+      sla_cumulative && sla_cumulative.total_canary_runs >= recovery.totalRuns
+        ? sla_cumulative.total_canary_runs
+        : recovery.totalRuns;
+    const cumulativePassCount =
+      sla_cumulative && sla_cumulative.total_canary_runs >= recovery.totalRuns
+        ? sla_cumulative.canary_decrypted_runs
+        : recovery.cumulativePassCount;
+    const cumulativePassRatePct =
+      cumulativeTotal > 0 ? Math.round((cumulativePassCount / cumulativeTotal) * 10_000) / 100 : null;
+
     return {
       passCount: passRuns.length,
       stalledCount: failedRuns.length,
@@ -254,8 +273,12 @@ export function LiveSlaPulseTab({
       total: chronologicalCanaries.length,
       medianDecryptMs,
       medianReleaseMs,
+      recovery,
+      cumulativeTotal,
+      cumulativePassCount,
+      cumulativePassRatePct,
     };
-  }, [chronologicalCanaries, sla_24h.p50_key_release_ms]);
+  }, [chronologicalCanaries, sla_24h.p50_key_release_ms, sla_cumulative]);
 
   const selectedPulse: PulseSnapshot | null =
     selectedPulseIdx != null ? pulseBars[selectedPulseIdx] ?? null : null;
@@ -566,11 +589,31 @@ export function LiveSlaPulseTab({
                   <span className="track-endpoint">Chiado Eon {activeEon} Canaries</span>
                 </div>
                 <div className="track-stats">
+                  {derivedCanaryStats.recovery.postRecoveryTotal > 0 && (
+                    <span>
+                      Post-recovery{' '}
+                      <strong
+                        className={
+                          derivedCanaryStats.recovery.postRecoveryPassRatePct === 100
+                            ? 'tone-ok'
+                            : 'tone-warn'
+                        }
+                      >
+                        {formatPct(derivedCanaryStats.recovery.postRecoveryPassRatePct)}
+                      </strong>{' '}
+                      ({derivedCanaryStats.recovery.postRecoveryPassCount}/
+                      {derivedCanaryStats.recovery.postRecoveryTotal}
+                      {derivedCanaryStats.recovery.postRecoveryConsecutivePasses ===
+                      derivedCanaryStats.recovery.postRecoveryTotal
+                        ? ' consecutive since Dec 11'
+                        : `, ${derivedCanaryStats.recovery.postRecoveryConsecutivePasses} consecutive`}
+                      )
+                    </span>
+                  )}
                   <span>
-                    <strong>
-                      {derivedCanaryStats.passCount} / {derivedCanaryStats.total}
-                    </strong>{' '}
-                    decrypted
+                    Cumulative{' '}
+                    <strong>{formatPct(derivedCanaryStats.cumulativePassRatePct)}</strong> (
+                    {derivedCanaryStats.cumulativePassCount}/{derivedCanaryStats.cumulativeTotal})
                   </span>
                   <span>
                     24h <strong>{formatPct(sla_24h.canary_pass_rate_24h)}</strong> (
@@ -620,11 +663,19 @@ export function LiveSlaPulseTab({
                 <span className={derivedCanaryStats.stalledCount > 0 ? 'verdict-err' : 'verdict-ok'}>
                   {derivedCanaryStats.stalledCount === 0
                     ? '0 failed'
-                    : derivedCanaryStats.keyRelease404Count === derivedCanaryStats.stalledCount
-                      ? `${derivedCanaryStats.stalledCount} key-release stalled (404)`
-                      : derivedCanaryStats.keyRelease404Count > 0
-                        ? `${derivedCanaryStats.keyRelease404Count} stalled (404), ${derivedCanaryStats.otherFailedCount} stage failed`
-                        : `${derivedCanaryStats.stalledCount} failed (${derivedCanaryStats.failedStageNames.join(', ')})`}
+                    : derivedCanaryStats.recovery.bootnodeOutageStallCount ===
+                          derivedCanaryStats.stalledCount &&
+                        derivedCanaryStats.keyRelease404Count === derivedCanaryStats.stalledCount
+                      ? `${derivedCanaryStats.stalledCount} key-release stalled (404, Dec 7-11 bootnode outage)`
+                      : derivedCanaryStats.keyRelease404Count === derivedCanaryStats.stalledCount
+                        ? `${derivedCanaryStats.stalledCount} key-release stalled (404${
+                            derivedCanaryStats.recovery.bootnodeOutageStallCount > 0
+                              ? `, ${derivedCanaryStats.recovery.bootnodeOutageStallCount} in Dec 7-11 outage`
+                              : ''
+                          })`
+                        : derivedCanaryStats.keyRelease404Count > 0
+                          ? `${derivedCanaryStats.keyRelease404Count} stalled (404), ${derivedCanaryStats.otherFailedCount} stage failed`
+                          : `${derivedCanaryStats.stalledCount} failed (${derivedCanaryStats.failedStageNames.join(', ')})`}
                 </span>
                 <span className="verdict-ok">
                   {derivedCanaryStats.passCount} decrypted (
@@ -654,6 +705,19 @@ export function LiveSlaPulseTab({
                             : `Failed (${selectedCanary.failed_stage ?? 'error'})`
                       }
                     />
+                    {isChiadoBootnodeOutageStall(selectedCanary) && (
+                      <StatusBadge
+                        tone="warn"
+                        label={`${CHIADO_BOOTNODE_OUTAGE_WINDOW.shortLabel} (${CHIADO_BOOTNODE_OUTAGE_WINDOW.forumRef})`}
+                      />
+                    )}
+                    {selectedCanary.pass &&
+                      selectedCanary.key_release_delay_ms != null &&
+                      classifyRevealDelay(selectedCanary.key_release_delay_ms, {
+                        keyReleased: true,
+                      }).exceedsThreshold && (
+                        <StatusBadge tone="warn" label="Over 30s Delay Threshold" />
+                      )}
                     <span className="mono" style={{ color: 'var(--ink-primary)', fontWeight: 600 }}>
                       {selectedCanary.run_id}
                     </span>
@@ -943,8 +1007,19 @@ export function LiveSlaPulseTab({
                           </td>
                           <td data-label="Key Release" className="tabular">
                             {run.key_release_delay_ms != null ? (
-                              <span style={{ color: 'var(--ok-ink)', fontWeight: 600 }}>
+                              <span
+                                style={{
+                                  color:
+                                    run.key_release_delay_ms >= SHUTTER_REVEAL_DELAY_THRESHOLD_MS
+                                      ? 'var(--warn-ink)'
+                                      : 'var(--ok-ink)',
+                                  fontWeight: 600,
+                                }}
+                              >
                                 +{formatMs(run.key_release_delay_ms)}
+                                {run.key_release_delay_ms >= SHUTTER_REVEAL_DELAY_THRESHOLD_MS
+                                  ? ' (30s+)'
+                                  : ''}
                               </span>
                             ) : run.failed_stage === 'poll_decryption_key' ? (
                               <span style={{ color: 'var(--err-ink)', fontWeight: 600 }}>
@@ -977,6 +1052,11 @@ export function LiveSlaPulseTab({
                             )}
                           </td>
                           <td data-label="Sanitized Diagnostic" style={{ maxWidth: '340px' }}>
+                            {isChiadoBootnodeOutageStall(run) && (
+                              <div className="tone-warn" style={{ fontSize: 'var(--text-xs)', fontWeight: 600, marginBottom: '2px' }}>
+                                Confirmed {CHIADO_BOOTNODE_OUTAGE_WINDOW.label} ({CHIADO_BOOTNODE_OUTAGE_WINDOW.forumRef})
+                              </div>
+                            )}
                             {run.sanitized_error ? (
                               <span style={{ color: 'var(--ink-secondary)', overflowWrap: 'anywhere' }}>
                                 {run.sanitized_error}
