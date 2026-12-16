@@ -869,9 +869,9 @@ function createTrackedKV(initialEntries = {}) {
     snapshot() {
       return Array.from(base.store.entries());
     },
-    async get(key, type = 'text') {
-      getCalls.push({ key, type });
-      return base.get(key, type);
+    async get(key, ...rest) {
+      getCalls.push({ key, argCount: arguments.length, type: rest[0] });
+      return base.get(key, ...rest);
     },
     async put(key, value) {
       return base.put(key, value);
@@ -885,15 +885,17 @@ function createTrackedKV(initialEntries = {}) {
 
 function createR2Worker(nowMs = R2_FIXED_NOW_MS) {
   let fetchCalled = 0;
+  const fetchImpl = async (input) => {
+    fetchCalled++;
+    throw new Error(`Unexpected external fetch during R2 evidence export: ${String(input)}`);
+  };
   const worker = createWorkerHandler({
     nowMs: () => nowMs,
-    fetchImpl: async (input) => {
-      fetchCalled++;
-      throw new Error(`Unexpected external fetch during R2 evidence export: ${String(input)}`);
-    },
+    fetchImpl,
   });
   return {
     worker,
+    fetchImpl,
     get fetchCalled() {
       return fetchCalled;
     },
@@ -959,15 +961,24 @@ function assertR2Invariants(report) {
 }
 
 test('01 · attachment reads one history key', async () => {
+  // Guard self-check: a swallowed mock fetch increments harness.fetchCalled and triggers failure.
+  const probeHarness = createR2Worker();
+  try {
+    await probeHarness.fetchImpl('https://blocked.example/probe');
+  } catch {
+    // intentionally swallowed
+  }
+  assert.equal(probeHarness.fetchCalled, 1);
+
   const kv = createTrackedKV({
     [KV_KEYS.CANARY_HISTORY]: JSON.stringify([makeR2Pass('p-1', r2Ts(0), 6287)]),
     [KV_KEYS.CANARY_LATEST]: JSON.stringify(makeR2Pass('latest-unused', r2Ts(1), 1111)),
   });
   const before = kv.snapshot();
-  const { worker, fetchCalled } = createR2Worker();
+  const harness = createR2Worker();
   const env = { SHUTTERPULSE_KV: kv };
 
-  const res1 = await worker.fetch(new Request(R2_URL), env);
+  const res1 = await harness.worker.fetch(new Request(R2_URL), env);
   assert.equal(res1.status, 200);
   assert.equal(res1.headers.get('content-type'), 'application/json; charset=utf-8');
   assert.equal(
@@ -986,9 +997,9 @@ test('01 · attachment reads one history key', async () => {
   assertR2Invariants(body1);
 
   assert.equal(kv.getCalls.length, 1);
-  assert.deepEqual(kv.getCalls[0], { key: KV_KEYS.CANARY_HISTORY, type: 'text' });
+  assert.deepEqual(kv.getCalls[0], { key: KV_KEYS.CANARY_HISTORY, argCount: 2, type: 'text' });
 
-  const res2 = await worker.fetch(new Request(`${R2_URL}?format=csv&ignored=1`), env);
+  const res2 = await harness.worker.fetch(new Request(`${R2_URL}?format=csv&ignored=1`), env);
   assert.equal(res2.status, 200);
   assert.equal(res2.headers.get('content-type'), 'application/json; charset=utf-8');
   assert.equal(
@@ -1000,15 +1011,15 @@ test('01 · attachment reads one history key', async () => {
   assert.equal(text2, text1);
 
   assert.equal(kv.getCalls.length, 2);
-  assert.deepEqual(kv.getCalls[1], { key: KV_KEYS.CANARY_HISTORY, type: 'text' });
+  assert.deepEqual(kv.getCalls[1], { key: KV_KEYS.CANARY_HISTORY, argCount: 2, type: 'text' });
   assert.equal(kv.putCount, 0);
   assert.equal(kv.deleteCount, 0);
-  assert.equal(fetchCalled, 0);
+  assert.equal(harness.fetchCalled, 0);
   assert.deepEqual(kv.snapshot(), before);
 });
 
 test('02 · missing empty and bad storage differ', async () => {
-  const { worker, fetchCalled } = createR2Worker();
+  const harness = createR2Worker();
 
   // Missing key vs stored empty array
   for (const [label, seed] of [
@@ -1016,7 +1027,7 @@ test('02 · missing empty and bad storage differ', async () => {
     ['empty', '[]'],
   ]) {
     const kv = createTrackedKV(seed === undefined ? {} : { [KV_KEYS.CANARY_HISTORY]: seed });
-    const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+    const res = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
     assert.equal(res.status, 200);
     const body = await res.json();
     assertR2Invariants(body);
@@ -1055,7 +1066,7 @@ test('02 · missing empty and bad storage differ', async () => {
   const invalidPayloads = ['null', '{}', '{broken json', JSON.stringify(fortyNineRows)];
   for (const bad of invalidPayloads) {
     const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: bad });
-    const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+    const res = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
     assert.equal(res.status, 503);
     assert.equal(res.headers.get('content-type'), 'application/json; charset=utf-8');
     assert.equal(res.headers.get('cache-control'), 'no-store');
@@ -1066,14 +1077,14 @@ test('02 · missing empty and bad storage differ', async () => {
     assert.equal(errBody.error.message, 'Canary history is invalid.');
     assert.equal('details' in errBody.error, false);
   }
-  assert.equal(fetchCalled, 0);
+  assert.equal(harness.fetchCalled, 0);
 });
 
 test('03 · read failure never becomes empty', async () => {
-  const { worker, fetchCalled } = createR2Worker();
+  const harness = createR2Worker();
 
   // Missing KV binding
-  const resNoKv = await worker.fetch(new Request(R2_URL), {});
+  const resNoKv = await harness.worker.fetch(new Request(R2_URL), {});
   assert.equal(resNoKv.status, 503);
   assert.equal(resNoKv.headers.get('content-type'), 'application/json; charset=utf-8');
   assert.equal(resNoKv.headers.get('cache-control'), 'no-store');
@@ -1093,7 +1104,7 @@ test('03 · read failure never becomes empty', async () => {
     async put() {},
     async delete() {},
   };
-  const resThrow = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: throwingKv });
+  const resThrow = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: throwingKv });
   assert.equal(resThrow.status, 503);
   assert.equal(resThrow.headers.get('content-type'), 'application/json; charset=utf-8');
   assert.equal(resThrow.headers.get('cache-control'), 'no-store');
@@ -1105,7 +1116,7 @@ test('03 · read failure never becomes empty', async () => {
   assert.equal(bodyThrow.error.code, 'R2_SOURCE_UNAVAILABLE');
   assert.equal(bodyThrow.error.message, 'Canary history is temporarily unavailable.');
   assert.equal('details' in bodyThrow.error, false);
-  assert.equal(fetchCalled, 0);
+  assert.equal(harness.fetchCalled, 0);
 });
 
 test('04 · UTC boundaries are inclusive', async () => {
@@ -1116,9 +1127,9 @@ test('04 · UTC boundaries are inclusive', async () => {
     makeR2Fail('b-pre', '2026-12-06T23:59:59.999Z', 'poll_decryption_key'),
   ];
   const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
-  const { worker } = createR2Worker();
+  const harness = createR2Worker();
 
-  const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+  const res = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
   assert.equal(res.status, 200);
   const body = await res.json();
   assertR2Invariants(body);
@@ -1148,6 +1159,7 @@ test('04 · UTC boundaries are inclusive', async () => {
   assert.equal(body.comparison.state, 'no_timed_releases');
   assert.equal(body.comparison.medianDeltaMs, null);
   assert.equal(body.comparison.maxDeltaMs, null);
+  assert.equal(harness.fetchCalled, 0);
 });
 
 test('05 · stage separation preserves received keys', async () => {
@@ -1162,9 +1174,9 @@ test('05 · stage separation preserves received keys', async () => {
     makeR2Pass('s-ok', r2Ts(6, dec9), 9000),
   ];
   const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
-  const { worker } = createR2Worker();
+  const harness = createR2Worker();
 
-  const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+  const res = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
   assert.equal(res.status, 200);
   const body = await res.json();
   assertR2Invariants(body);
@@ -1186,6 +1198,7 @@ test('05 · stage separation preserves received keys', async () => {
   assert.equal(body.comparison.n, 0);
   assert.equal(body.comparison.medianDeltaMs, null);
   assert.equal(body.comparison.maxDeltaMs, null);
+  assert.equal(harness.fetchCalled, 0);
 });
 
 test('06 · dated seven-run reference', async () => {
@@ -1207,9 +1220,9 @@ test('06 · dated seven-run reference', async () => {
     makeR2Pass('post-3', r2Ts(3), postDelays[3]),
   ];
   const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
-  const { worker } = createR2Worker();
+  const harness = createR2Worker();
 
-  const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+  const res = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
   assert.equal(res.status, 200);
   const body = await res.json();
   assertR2Invariants(body);
@@ -1236,6 +1249,7 @@ test('06 · dated seven-run reference', async () => {
   assert.equal(body.comparison.state, 'observed');
   assert.equal(body.comparison.medianDeltaMs, -113);
   assert.equal(body.comparison.maxDeltaMs, -1472);
+  assert.equal(harness.fetchCalled, 0);
 });
 
 test('07 · even sample separates rank from median', async () => {
@@ -1247,9 +1261,9 @@ test('07 · even sample separates rank from median', async () => {
     makeR2Pass('post-7', '2026-12-16T12:00:00.000Z', 5992),
   ];
   const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
-  const { worker } = createR2Worker();
+  const harness = createR2Worker();
 
-  const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+  const res = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
   assert.equal(res.status, 200);
   const body = await res.json();
   assertR2Invariants(body);
@@ -1271,15 +1285,16 @@ test('07 · even sample separates rank from median', async () => {
   assert.equal(body.benchmark.medianMs, 6400);
   assert.equal(body.benchmark.maxMs, 14800);
   assert.equal(body.benchmark.issueP50Ms, 6370);
+  assert.equal(harness.fetchCalled, 0);
 });
 
 test('08 · nearest rank and exact threshold', async () => {
   const delays = [30001, 4000, 0, 29999, 1000, 6000, 30000, 2000, 5000, 3000];
   const rows = delays.map((ms, i) => makeR2Pass(`d-${i}`, r2Ts(i), ms));
   const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
-  const { worker } = createR2Worker();
+  const harness = createR2Worker();
 
-  const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+  const res = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
   assert.equal(res.status, 200);
   const body = await res.json();
   assertR2Invariants(body);
@@ -1295,7 +1310,7 @@ test('08 · nearest rank and exact threshold', async () => {
   const kvZero = createTrackedKV({
     [KV_KEYS.CANARY_HISTORY]: JSON.stringify([makeR2Pass('zero-only', r2Ts(0), 0)]),
   });
-  const resZero = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kvZero });
+  const resZero = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kvZero });
   assert.equal(resZero.status, 200);
   const zeroBody = await resZero.json();
   assertR2Invariants(zeroBody);
@@ -1307,6 +1322,7 @@ test('08 · nearest rank and exact threshold', async () => {
   assert.equal(zeroBody.postRecovery.release.atOrAbove30s, 0);
   assert.equal(zeroBody.comparison.medianDeltaMs, -6400);
   assert.equal(zeroBody.comparison.maxDeltaMs, -14800);
+  assert.equal(harness.fetchCalled, 0);
 });
 
 test('09 · recovery streak is a suffix', async () => {
@@ -1316,10 +1332,10 @@ test('09 · recovery streak is a suffix', async () => {
     makeR2Pass('r-2', r2Ts(2), 6200),
     makeR2Fail('r-1', r2Ts(1), 'register_identity'),
   ];
-  const { worker } = createR2Worker();
+  const harness = createR2Worker();
 
   const kv1 = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(baseRows) });
-  const res1 = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv1 });
+  const res1 = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv1 });
   assert.equal(res1.status, 200);
   const body1 = await res1.json();
   assertR2Invariants(body1);
@@ -1337,7 +1353,7 @@ test('09 · recovery streak is a suffix', async () => {
       makeR2Fail('r-4', r2Ts(4), 'decrypt', 6500),
     ]),
   });
-  const res2 = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv2 });
+  const res2 = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv2 });
   assert.equal(res2.status, 200);
   const body2 = await res2.json();
   assertR2Invariants(body2);
@@ -1348,6 +1364,7 @@ test('09 · recovery streak is a suffix', async () => {
   assert.equal(body2.postRecovery.release.n, 4);
   assert.equal(body2.postRecovery.postKeyFailures, 1);
   assert.equal(body2.postRecovery.pollStalls, 0);
+  assert.equal(harness.fetchCalled, 0);
 });
 
 test('10 · missing times never invent a release', async () => {
@@ -1361,9 +1378,9 @@ test('10 · missing times never invent a release', async () => {
     omitted,
   ];
   const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
-  const { worker } = createR2Worker();
+  const harness = createR2Worker();
 
-  const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+  const res = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
   assert.equal(res.status, 200);
   const body = await res.json();
   assertR2Invariants(body);
@@ -1398,10 +1415,11 @@ test('10 · missing times never invent a release', async () => {
   assert.equal(pureReport.postRecovery.release.untimed, 3);
   assert.equal(pureReport.continuity.allObservedDecrypted, true);
   assert.equal(pureReport.history.state, 'partial');
+  assert.equal(harness.fetchCalled, 0);
 });
 
 test('11 · identity conflicts and invalid rows', async () => {
-  const { worker } = createR2Worker();
+  const harness = createR2Worker();
 
   const rows = [
     makeR2Pass('A', r2Ts(0), 6000),
@@ -1413,7 +1431,7 @@ test('11 · identity conflicts and invalid rows', async () => {
     makeR2Pass('other-net', r2Ts(2), 6000, { network: 'mainnet' }),
   ];
   const kv1 = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
-  const res1 = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv1 });
+  const res1 = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv1 });
   assert.equal(res1.status, 200);
   const body1 = await res1.json();
   assertR2Invariants(body1);
@@ -1437,7 +1455,7 @@ test('11 · identity conflicts and invalid rows', async () => {
       makeR2Pass('bad-4', '2026-12-12T00:00:00+14:01', 6000),
     ]),
   });
-  const resExcl = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kvOnlyExcluded });
+  const resExcl = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kvOnlyExcluded });
   assert.equal(resExcl.status, 200);
   const bodyExcl = await resExcl.json();
   assertR2Invariants(bodyExcl);
@@ -1452,24 +1470,25 @@ test('11 · identity conflicts and invalid rows', async () => {
       makeR2Fail('A', sameTime, 'register_identity'),
     ]),
   });
-  const resTie = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kvTie });
+  const resTie = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kvTie });
   assert.equal(resTie.status, 200);
   const bodyTie = await resTie.json();
   assertR2Invariants(bodyTie);
   assert.equal(bodyTie.runs[0].outcome, 'register_identity');
   assert.equal(bodyTie.runs[1].outcome, 'decrypted');
   assert.equal(bodyTie.continuity.trailingPasses, 1);
+  assert.equal(harness.fetchCalled, 0);
 });
 
 test('12 · inconsistent pass is unknown', async () => {
-  const { worker } = createR2Worker();
+  const harness = createR2Worker();
   const baseRows = [
     makeR2Pass('u-1', r2Ts(0), 6100, { plaintext_match: false }),
     makeR2Pass('u-2', r2Ts(1), 6400, { api_decrypt_commitment_match: false }),
   ];
 
   const kv1 = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(baseRows) });
-  const res1 = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv1 });
+  const res1 = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv1 });
   assert.equal(res1.status, 200);
   const body1 = await res1.json();
   assertR2Invariants(body1);
@@ -1497,11 +1516,12 @@ test('12 · inconsistent pass is unknown', async () => {
       makeR2Fail('u-3', r2Ts(2), 'register_identity'),
     ]),
   });
-  const res2 = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv2 });
+  const res2 = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv2 });
   assert.equal(res2.status, 200);
   const body2 = await res2.json();
   assertR2Invariants(body2);
   assert.equal(body2.continuity.allObservedDecrypted, false);
+  assert.equal(harness.fetchCalled, 0);
 });
 
 test('13 · bounded and scrubbed evidence', async () => {
@@ -1521,9 +1541,9 @@ test('13 · bounded and scrubbed evidence', async () => {
   );
 
   const kv = createTrackedKV({ [KV_KEYS.CANARY_HISTORY]: JSON.stringify(rows) });
-  const { worker } = createR2Worker();
+  const harness = createR2Worker();
 
-  const res = await worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
+  const res = await harness.worker.fetch(new Request(R2_URL), { SHUTTERPULSE_KV: kv });
   assert.equal(res.status, 200);
   const rawText = await res.text();
   assert.equal(rawText.includes(secretRunId), false);
@@ -1552,23 +1572,24 @@ test('13 · bounded and scrubbed evidence', async () => {
   }
   assert.equal(body.runs[0].txHash, null);
   assert.equal(body.runs[1].txHash, upperHexHash.toLowerCase());
+  assert.equal(harness.fetchCalled, 0);
 });
 
 test('14 · method isolation and SLA regression', async () => {
   const kv = createTrackedKV({
     [KV_KEYS.CANARY_HISTORY]: JSON.stringify([makeR2Pass('sla-reg-1', r2Ts(0), 6000)]),
   });
-  const { worker, fetchCalled } = createR2Worker();
+  const harness = createR2Worker();
   const env = { SHUTTERPULSE_KV: kv };
 
   // OPTIONS -> 204, 0 KV reads
-  const optRes = await worker.fetch(new Request(R2_URL, { method: 'OPTIONS' }), env);
+  const optRes = await harness.worker.fetch(new Request(R2_URL, { method: 'OPTIONS' }), env);
   assert.equal(optRes.status, 204);
   assert.equal(await optRes.text(), '');
   assert.equal(optRes.headers.get('access-control-allow-origin'), '*');
 
   // HEAD -> 405, empty body, Allow: GET, OPTIONS, no-store, no attachment, 0 KV reads
-  const headRes = await worker.fetch(new Request(R2_URL, { method: 'HEAD' }), env);
+  const headRes = await harness.worker.fetch(new Request(R2_URL, { method: 'HEAD' }), env);
   assert.equal(headRes.status, 405);
   assert.equal(await headRes.text(), '');
   assert.equal(headRes.headers.get('allow'), 'GET, OPTIONS');
@@ -1576,7 +1597,7 @@ test('14 · method isolation and SLA regression', async () => {
   assert.equal(headRes.headers.get('content-disposition'), null);
 
   // POST -> 405, JSON METHOD_NOT_ALLOWED, Allow: GET, OPTIONS, no-store, no attachment, 0 KV reads
-  const postRes = await worker.fetch(new Request(R2_URL, { method: 'POST' }), env);
+  const postRes = await harness.worker.fetch(new Request(R2_URL, { method: 'POST' }), env);
   assert.equal(postRes.status, 405);
   assert.equal(postRes.headers.get('allow'), 'GET, OPTIONS');
   assert.equal(postRes.headers.get('cache-control'), 'no-store');
@@ -1592,7 +1613,7 @@ test('14 · method isolation and SLA regression', async () => {
     'https://pulse.test/api/report/R2-evidence.json',
     'https://pulse.test/api/report/r2-evidence',
   ]) {
-    const wrongRes = await worker.fetch(new Request(wrongUrl), env);
+    const wrongRes = await harness.worker.fetch(new Request(wrongUrl), env);
     assert.equal(wrongRes.status, 404);
     const wrongBody = await wrongRes.json();
     assert.equal(wrongBody.error.code, 'NOT_FOUND');
@@ -1601,7 +1622,7 @@ test('14 · method isolation and SLA regression', async () => {
   assert.equal(kv.getCalls.length, 0);
 
   // Existing SLA JSON & CSV export remain unchanged
-  const slaJsonRes = await worker.fetch(new Request('https://pulse.test/api/export/sla?format=json'), env);
+  const slaJsonRes = await harness.worker.fetch(new Request('https://pulse.test/api/export/sla?format=json'), env);
   assert.equal(slaJsonRes.status, 200);
   assert.equal(
     slaJsonRes.headers.get('content-disposition'),
@@ -1611,7 +1632,7 @@ test('14 · method isolation and SLA regression', async () => {
   assert.equal(slaJson.schemaVersion, 'shutterpulse-sla-v1');
   assert.equal(slaJson.recentCanaries.length, 1);
 
-  const slaCsvRes = await worker.fetch(new Request('https://pulse.test/api/export/sla?format=csv'), env);
+  const slaCsvRes = await harness.worker.fetch(new Request('https://pulse.test/api/export/sla?format=csv'), env);
   assert.equal(slaCsvRes.status, 200);
   assert.equal(
     slaCsvRes.headers.get('content-disposition'),
@@ -1619,7 +1640,7 @@ test('14 · method isolation and SLA regression', async () => {
   );
   const slaCsv = await slaCsvRes.text();
   assert.ok(slaCsv.startsWith('schema_version,record_type,date_or_timestamp,'));
-  assert.equal(fetchCalled, 0);
+  assert.equal(harness.fetchCalled, 0);
 });
 
 test('Scheduled cron optional GitHub canary dispatch only runs when token secret is configured and canary is stale', async () => {
