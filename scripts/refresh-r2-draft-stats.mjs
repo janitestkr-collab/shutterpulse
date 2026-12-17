@@ -116,10 +116,19 @@ const OFFICIAL_HEADINGS = [
 ];
 
 const STALE_OUTSIDE_PATTERNS = [
-  /\bDay\s+9\b/i,
-  /\b07:30\s+UTC\s+on\s+Dec\s+16\b/i,
-  /\bDec(?:ember)?\s+8[-–]16\b/i,
-  /\b7\/7\s+post-recovery\b/i,
+  /\bDay\s+\d+\b/i,
+  /\b\d{2}:\d{2}\s+UTC\s+on\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}\b/i,
+  /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}[-–]\d{1,2}\b/i,
+  /\b\d+\/\d+\s+(?:post-recovery|healthy|decrypted|passed|continuous|observed)\b/i,
+  /\b\d+\s+probes\b/i,
+  /\b\d+(?:\.\d+)?%\s*(?:uptime|healthy|pass(?:\s*rate)?|success)\b/i,
+  /\b\d+\s+healthy\s+encryption-data\s+checks\b/i,
+  /\b(?:median|p50|p90|p99)\s+(?:key\s+wait|delay|latency|release)\b/i,
+  /\b\d+\s+confirmed\s+multi-JSON\b/i,
+  /\b\d+\s+samples?\s+recording\s+a\s+5xx\b/i,
+  /\b\d+\s+at\s+or\s+above\s+30s\b/i,
+  /\b6\.29\s*s(?:econds?)?\b/i,
+  /\b13\.33\s*s(?:econds?)?\b/i,
 ];
 
 export class HoldError extends Error {
@@ -255,7 +264,7 @@ async function fetchJsonEndpoint(fetchImpl, url, label, requireR2Headers) {
   }
 
   if (requireR2Headers) {
-    if (typeof response.url === 'string' && response.url.length > 0 && response.url !== url) {
+    if (typeof response.url !== 'string' || response.url !== url) {
       hold('final_url', label);
     }
     const cc = getHeader(response.headers, 'cache-control');
@@ -498,7 +507,7 @@ export function validateAndSummarize(R, O, nowMs) {
     hold('schema', 'R.history.scope');
   }
   if (R.history.state !== 'observed') {
-    hold('history_state', `R.history.state:${String(R.history.state)}`);
+    hold('history_state', 'R.history.state');
   }
   if (R.history.capacity !== HISTORY_CAPACITY) {
     hold('schema', 'R.history.capacity');
@@ -522,12 +531,14 @@ export function validateAndSummarize(R, O, nowMs) {
     hold('schema', 'R.history.atCapacity');
   }
 
-  // Outage window check
-  if (
-    !isPlainObject(R.outageWindow) ||
-    R.outageWindow.startInclusive !== OUTAGE_START_ISO ||
-    R.outageWindow.endInclusive !== OUTAGE_END_ISO
-  ) {
+  // Outage window check (strict UTC ISO parse + exact ms match; accepts both Z and .000Z)
+  const outageStart = isPlainObject(R.outageWindow)
+    ? parseStrictUtcIso(R.outageWindow.startInclusive)
+    : null;
+  const outageEnd = isPlainObject(R.outageWindow)
+    ? parseStrictUtcIso(R.outageWindow.endInclusive)
+    : null;
+  if (!outageStart || !outageEnd || outageStart.ms !== OUTAGE_START_MS || outageEnd.ms !== OUTAGE_END_MS) {
     hold('schema', 'R.outageWindow');
   }
 
@@ -1117,17 +1128,24 @@ export function validateDraftDocument(markdownText, summary, nowMs) {
     }
   }
 
-  // 4. Verify all 10 official headings in exact order
-  let lastHeadingPos = -1;
-  const headingPositions = [];
-  for (const heading of OFFICIAL_HEADINGS) {
-    const idx = normalized.indexOf(heading);
-    if (idx === -1 || idx <= lastHeadingPos) {
-      hold('draft_headings', heading);
+  // 4. Verify all 10 official headings match the exact list & order (no duplicates or extra headings)
+  const headingLines = [];
+  let offset = 0;
+  for (const line of normalized.split('\n')) {
+    const trimmed = line.trim();
+    if (/^#{1,6}\s+/.test(trimmed)) {
+      headingLines.push({ heading: trimmed, idx: offset });
     }
-    headingPositions.push({ heading, idx });
-    lastHeadingPos = idx;
+    offset += line.length + 1;
   }
+  if (
+    headingLines.length !== OFFICIAL_HEADINGS.length ||
+    headingLines.some((h, i) => h.heading !== OFFICIAL_HEADINGS[i])
+  ) {
+    const bad = headingLines.find((h, i) => h.heading !== OFFICIAL_HEADINGS[i]);
+    hold('draft_headings', bad ? bad.heading : 'count_mismatch');
+  }
+  const headingPositions = headingLines;
 
   const getSection = (num) => {
     const start = headingPositions[num - 1].idx + OFFICIAL_HEADINGS[num - 1].length;
@@ -1146,12 +1164,13 @@ export function validateDraftDocument(markdownText, summary, nowMs) {
     hold('draft_summary_sentences', `count:${sentences.length}`);
   }
 
-  // 6. Payment addresses in §2 and §10 match expected address
+  // 6. Payment addresses in §2 and §10 match expected address (extract full hex/word tokens, reject suffixes/prefixes)
   const sec2 = getSection(2);
   const sec9 = getSection(9);
   const sec10 = getSection(10);
-  const addr2 = sec2.match(/0x[0-9a-fA-F]{40}/g) ?? [];
-  const addr10 = sec10.match(/0x[0-9a-fA-F]{40}/g) ?? [];
+  const addrTokenRe = /[0-9a-zA-Z]*0x[0-9a-zA-Z]+/g;
+  const addr2 = sec2.match(addrTokenRe) ?? [];
+  const addr10 = sec10.match(addrTokenRe) ?? [];
   if (
     addr2.length !== 1 ||
     addr10.length !== 1 ||

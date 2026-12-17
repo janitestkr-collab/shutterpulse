@@ -258,8 +258,8 @@ function buildReportFixture(runs = BASE_16_RUNS, overrides = {}) {
       state: 'observed',
     },
     outageWindow: {
-      startInclusive: OUTAGE_START_ISO,
-      endInclusive: OUTAGE_END_ISO,
+      startInclusive: '2026-12-07T00:00:00Z',
+      endInclusive: '2026-12-11T23:00:00Z',
     },
     noticeAtMs: 30_000,
     percentileMethod: 'nearest-rank',
@@ -1114,5 +1114,125 @@ describe('refresh-r2-draft-stats — 12 regression tests (§6)', () => {
     // Reject award rationale sum mismatch
     const badAwardDraft = completedDraft.replace('USD 650 covers', 'USD 700 covers');
     assert.throws(() => validateDraftDocument(badAwardDraft, summary, FIXED_NOW_MS), /HOLD draft_award/);
+
+    // P1-1: Reject address with extra trailing or leading alphanumeric characters
+    const suffixAddrDraft = completedDraft.replace(
+      EXPECTED_PAYMENT_ADDRESS,
+      `${EXPECTED_PAYMENT_ADDRESS}a`,
+    );
+    assert.throws(() => validateDraftDocument(suffixAddrDraft, summary, FIXED_NOW_MS), /HOLD draft_address/);
+    const prefixAddrDraft = completedDraft.replace(
+      EXPECTED_PAYMENT_ADDRESS,
+      `z${EXPECTED_PAYMENT_ADDRESS}`,
+    );
+    assert.throws(() => validateDraftDocument(prefixAddrDraft, summary, FIXED_NOW_MS), /HOLD draft_address/);
+
+    // P1-2: Reject stale variable probe stats outside markers
+    const staleProbesDraft = completedDraft.replace(
+      'Proceed with a Chiado integration trial.',
+      'Proceed with a Chiado integration trial. 737 probes with 717 healthy encryption-data checks (97.29% uptime).',
+    );
+    assert.throws(() => validateDraftDocument(staleProbesDraft, summary, FIXED_NOW_MS), /HOLD draft_stale_text/);
+
+    // P1-2: Reject duplicate heading appended at end
+    const dupHeadingDraft = `${completedDraft}\n\n### 10. Contact and payment details\nExtra.\n`;
+    assert.throws(() => validateDraftDocument(dupHeadingDraft, summary, FIXED_NOW_MS), /HOLD draft_headings/);
+
+    // P1-2: Reject extra non-official heading
+    const extraHeadingDraft = `${completedDraft}\n\n### 11. Bonus\nExtra.\n`;
+    assert.throws(() => validateDraftDocument(extraHeadingDraft, summary, FIXED_NOW_MS), /HOLD draft_headings/);
+  });
+
+  it('13 · real Worker producer outageWindow format (Z vs .000Z), ±1ms bounds, empty final URL, and sanitized history.state', async () => {
+    const { buildR2EvidenceReport } = await import('../apps/worker/dist/r2-evidence.js');
+    const rawCanaries = BASE_16_RUNS.map((r, idx) => ({
+      run_id: `real-prod-run-${idx}`,
+      timestamp: r.startedAt,
+      network: 'chiado',
+      eon: r.eon,
+      pass: r.outcome === 'decrypted',
+      failed_stage: r.outcome === 'decrypted' ? null : r.outcome,
+      tx_hash: r.txHash,
+      identity: `0x${String(idx + 1).padStart(64, '0')}`,
+      decryption_timestamp: Math.floor(Date.parse(r.startedAt) / 1000) + 60,
+      key_release_delay_ms: r.releaseMs,
+      plaintext_match: r.outcome === 'decrypted',
+      api_decrypt_commitment_match: r.apiMatched,
+    }));
+    const realReport = buildR2EvidenceReport(rawCanaries, FIXED_NOW_MS);
+    assert.equal(realReport.outageWindow.startInclusive, '2026-12-07T00:00:00Z');
+    assert.equal(realReport.outageWindow.endInclusive, '2026-12-11T23:00:00Z');
+
+    const overview = buildOverviewFixture(BASE_16_RUNS);
+    const resReal = await main([], {
+      fetchImpl: makePairFetch(realReport, overview),
+      now: () => FIXED_NOW_MS,
+      sleepImpl: async () => {},
+    });
+    assert.equal(resReal.exitCode, 0);
+    assert.ok(resReal.stdout.length > 0);
+    assert.equal(resReal.stderr, '');
+
+    // Both .000Z and ±1ms boundary checks
+    const msReport = buildReportFixture(BASE_16_RUNS, {
+      outageWindow: {
+        startInclusive: '2026-12-07T00:00:00.000Z',
+        endInclusive: '2026-12-11T23:00:00.000Z',
+      },
+    });
+    assert.doesNotThrow(() => validateAndSummarize(msReport, overview, FIXED_NOW_MS));
+
+    for (const [s, e] of [
+      ['2026-12-06T23:59:59.999Z', '2026-12-11T23:00:00Z'],
+      ['2026-12-07T00:00:00.001Z', '2026-12-11T23:00:00Z'],
+      ['2026-12-07T00:00:00Z', '2026-12-11T22:59:59.999Z'],
+      ['2026-12-07T00:00:00Z', '2026-12-11T23:00:00.001Z'],
+    ]) {
+      const badWin = buildReportFixture(BASE_16_RUNS, {
+        outageWindow: { startInclusive: s, endInclusive: e },
+      });
+      assert.throws(() => validateAndSummarize(badWin, overview, FIXED_NOW_MS), /HOLD schema R\.outageWindow/);
+    }
+
+    // P2-1: Empty final URL on R2 response is rejected
+    const emptyUrlRes = await main([], {
+      fetchImpl: async (reqUrl) => {
+        if (reqUrl === R2_EVIDENCE_URL) {
+          return {
+            status: 200,
+            url: '',
+            headers: new Headers({
+              'content-type': 'application/json; charset=utf-8',
+              'cache-control': 'no-store',
+            }),
+            text: async () => JSON.stringify(realReport),
+          };
+        }
+        return {
+          status: 200,
+          url: OVERVIEW_URL,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          text: async () => JSON.stringify(overview),
+        };
+      },
+      now: () => FIXED_NOW_MS,
+      sleepImpl: async () => {},
+    });
+    assert.equal(emptyUrlRes.exitCode, 1);
+    assert.equal(emptyUrlRes.stdout, '');
+    assert.equal(emptyUrlRes.stderr.trim(), 'HOLD final_url r2-evidence.json');
+
+    // P2-2: Raw multiline history.state must never leak into stderr
+    const badStateReport = buildReportFixture(BASE_16_RUNS);
+    badStateReport.history.state = 'partial\nINJECTED_SECOND_LINE_SECRET';
+    const badStateRes = await main([], {
+      fetchImpl: makePairFetch(badStateReport, overview),
+      now: () => FIXED_NOW_MS,
+      sleepImpl: async () => {},
+    });
+    assert.equal(badStateRes.exitCode, 1);
+    assert.equal(badStateRes.stdout, '');
+    assert.equal(badStateRes.stderr.trim(), 'HOLD history_state R.history.state');
+    assert.equal(badStateRes.stderr.includes('INJECTED_SECOND_LINE_SECRET'), false);
   });
 });
