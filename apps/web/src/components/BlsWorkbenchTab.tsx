@@ -771,7 +771,7 @@ export default {
 
               <div className="field">
                 <label htmlFor="wb-lead-sec" className="field-label">
-                  <span>Unlock Lead</span>
+                  <span>Time to reveal</span>
                   <span>Chiado time-lock window</span>
                 </label>
                 <select
