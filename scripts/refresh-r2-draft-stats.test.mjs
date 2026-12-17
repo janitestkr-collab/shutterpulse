@@ -1127,12 +1127,43 @@ describe('refresh-r2-draft-stats — 12 regression tests (§6)', () => {
     );
     assert.throws(() => validateDraftDocument(prefixAddrDraft, summary, FIXED_NOW_MS), /HOLD draft_address/);
 
-    // P1-2: Reject stale variable probe stats outside markers
+    // P1-2: Reject stale variable probe stats outside markers (including generator's own sentence format via 2-snapshot check)
     const staleProbesDraft = completedDraft.replace(
       'Proceed with a Chiado integration trial.',
       'Proceed with a Chiado integration trial. 737 probes with 717 healthy encryption-data checks (97.29% uptime).',
     );
     assert.throws(() => validateDraftDocument(staleProbesDraft, summary, FIXED_NOW_MS), /HOLD draft_stale_text/);
+
+    const olderOverview = buildOverviewFixture(BASE_16_RUNS, {
+      total_pulse_samples: 737,
+      chiado_healthy_samples: 717,
+      chiado_uptime_pct: 97.29,
+      b2_confirmed_count: 722,
+      b2_inconclusive_count: 15,
+    });
+    const olderSummary = validateAndSummarize(buildReportFixture(BASE_16_RUNS), olderOverview, FIXED_NOW_MS);
+    const olderRendered = renderMarkdown(olderSummary);
+    const olderEncSentence = olderRendered.match(/Encryption-data checks passed \d+\/\d+ \([^)]+\)\./)?.[0];
+    assert.equal(olderEncSentence, 'Encryption-data checks passed 717/737 (97.29%).');
+    const leakedGenDraft = completedDraft.replace(
+      'Proceed with a Chiado integration trial.',
+      `${olderEncSentence} Proceed with a Chiado integration trial.`,
+    );
+    const leakedCheck = await main(['--check'], {
+      fetchImpl: makePairFetch(laterR, laterO),
+      now: () => Date.parse('2026-12-17T08:00:02.000Z'),
+      sleepImpl: async () => {},
+      readFileImpl: async () => leakedGenDraft,
+    });
+    assert.equal(leakedCheck.exitCode, 1);
+    assert.equal(leakedCheck.stdout, '');
+    assert.equal(leakedCheck.stderr.trim(), 'HOLD draft_stale_text outside_markers');
+
+    // Every single generated telemetry paragraph from the older snapshot must be rejected if pasted outside markers
+    for (const para of olderRendered.split('\n\n').slice(0, 4)) {
+      const pasted = completedDraft.replace('Proceed with a Chiado integration trial.', `${para} Proceed with a Chiado integration trial.`);
+      assert.throws(() => validateDraftDocument(pasted, summary, FIXED_NOW_MS), /HOLD draft_stale_text/);
+    }
 
     // P1-2: Reject duplicate heading appended at end
     const dupHeadingDraft = `${completedDraft}\n\n### 10. Contact and payment details\nExtra.\n`;

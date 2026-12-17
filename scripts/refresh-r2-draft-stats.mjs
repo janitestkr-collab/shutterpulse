@@ -117,16 +117,27 @@ const OFFICIAL_HEADINGS = [
 
 const STALE_OUTSIDE_PATTERNS = [
   /\bDay\s+\d+\b/i,
-  /\b\d{2}:\d{2}\s+UTC\s+on\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}\b/i,
-  /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}[-–]\d{1,2}\b/i,
-  /\b\d+\/\d+\s+(?:post-recovery|healthy|decrypted|passed|continuous|observed)\b/i,
-  /\b\d+\s+probes\b/i,
-  /\b\d+(?:\.\d+)?%\s*(?:uptime|healthy|pass(?:\s*rate)?|success)\b/i,
-  /\b\d+\s+healthy\s+encryption-data\s+checks\b/i,
-  /\b(?:median|p50|p90|p99)\s+(?:key\s+wait|delay|latency|release)\b/i,
-  /\b\d+\s+confirmed\s+multi-JSON\b/i,
-  /\b\d+\s+samples?\s+recording\s+a\s+5xx\b/i,
-  /\b\d+\s+at\s+or\s+above\s+30s\b/i,
+  /\b\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*UTC\b/i,
+  /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\b/,
+  /\b\d{4}-\d{2}-\d{2}\s+to\s+\d{4}-\d{2}-\d{2}\b/,
+  /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}\s*[-–]\s*\d{1,2}\b/i,
+  /\b\d+\s*\/\s*\d+\b/,
+  /\b\d+(?:\.\d+)?\s*%/,
+  /\b\d[\d,]*(?:\.\d+)?\s*ms\b/i,
+  /\bencryption-data\s+checks\b/i,
+  /\binvalid-trigger\s+probes\b/i,
+  /\bprobes?\b/i,
+  /\bmulti-JSON\b/i,
+  /\binconclusive\s+results?\b/i,
+  /\b5xx\b/i,
+  /\bpost-recovery\b/i,
+  /\bpre-outage\b/i,
+  /\boutage\s+window\b/i,
+  /\b(?:median|p50|p90|p99)\b/i,
+  /\bcanar(?:y|ies)\b/i,
+  /\bAPI\s+match(?:es)?\b/i,
+  /\b(?:timed|observed)\s+releases?\b/i,
+  /\blongest\s+\d/i,
   /\b6\.29\s*s(?:econds?)?\b/i,
   /\b13\.33\s*s(?:econds?)?\b/i,
 ];
@@ -1121,9 +1132,10 @@ export function validateDraftDocument(markdownText, summary, nowMs) {
     hold('draft_placeholder', 'unreplaced_token');
   }
 
-  // 3. Reject stale Day 9 / old draft expressions outside markers
+  // 3. Reject stale or variable telemetry expressions outside markers (strip URLs first)
+  const outsideProse = outsideText.replace(/https?:\/\/[^\s)>]+/g, ' ');
   for (const pat of STALE_OUTSIDE_PATTERNS) {
-    if (pat.test(outsideText)) {
+    if (pat.test(outsideProse)) {
       hold('draft_stale_text', 'outside_markers');
     }
   }
